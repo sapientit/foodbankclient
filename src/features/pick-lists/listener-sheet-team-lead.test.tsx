@@ -624,7 +624,7 @@ describe('a team lead listener sheet', () => {
 
     renderApp(`/run-sessions/${SESSION_ID}/listener`);
 
-    await screen.findByRole('columnheader', { name: 'First time / voucher' });
+    await screen.findByRole('columnheader', { name: 'Voucher' });
     expect(screen.getAllByRole('columnheader').map((heading) => heading.textContent)).toEqual([
       'Pick number',
       'Ref?',
@@ -634,7 +634,7 @@ describe('a team lead listener sheet', () => {
       'Additional information about crisis',
       'Secondary cause of crisis',
       'Does the client need help with Energy costs?',
-      'First time / voucher',
+      'Voucher',
     ]);
     expect(
       screen.getByRole('row', {
@@ -735,7 +735,7 @@ describe('a team lead listener sheet', () => {
                     questionTitle: 'Shoe size',
                     preference: false,
                     required: false,
-                    forListenerSheet: true,
+                    forListenerSheet: 'Footwear',
                     validation: { type: 'String', maxLength: 20 },
                   },
                 ],
@@ -767,7 +767,7 @@ describe('a team lead listener sheet', () => {
 
     renderApp(`/run-sessions/${SESSION_ID}/listener`);
 
-    expect(await screen.findByRole('columnheader', { name: 'Shoe size' })).toBeInTheDocument();
+    expect(await screen.findByRole('columnheader', { name: 'Footwear' })).toBeInTheDocument();
     expect(screen.getByRole('row', { name: /#1.*Size 8/ })).toBeInTheDocument();
   });
 

@@ -253,7 +253,7 @@ function SessionListenerSheet({ sessionId }: { readonly sessionId: string }) {
                     {column.label}
                   </th>
                 ))}
-                <th scope="col">First time / voucher</th>
+                <th scope="col">Voucher</th>
               </tr>
             </thead>
             <tbody>

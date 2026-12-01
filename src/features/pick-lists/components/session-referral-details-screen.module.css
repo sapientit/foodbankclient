@@ -183,11 +183,10 @@
     overflow-wrap: normal;
   }
 
-  /* Repeated at the top of every printed page. A session of thirty households
-     runs to a second sheet, and a column of bare postcodes with no heading over
-     it is a page somebody has to walk back to the first sheet to read. */
+  /* Leave the headings on the first printed page only, preserving vertical
+     space for household contact details on continuation pages. */
   .table thead {
-    display: table-header-group;
+    display: table-row-group;
   }
 
   /* Keep a household's contact row and its note together whenever they fit.
