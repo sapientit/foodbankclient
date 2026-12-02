@@ -90,4 +90,46 @@ describe('team-lead Model summary', () => {
       'Pick #\tModel name\tClient\tCollection method\tDietary Req\n#7\tFamily parcel\tJamie Rowe\tOn Foot\tGluten-free',
     );
   });
+
+  it('copies pick-list order without grouping the rows by model', async () => {
+    server.use(
+      http.get('/api/v1/sessions/:sessionId/model-summary', () =>
+        HttpResponse.json({
+          sessionId: SESSION_ID,
+          households: [
+            {
+              pickNumber: 2,
+              modelParcelName: 'Family parcel',
+              refereeFirstName: 'Jamie',
+              refereeSurname: 'Rowe',
+              adults: 2,
+              children: 1,
+              collectionMethod: 'collection',
+              answers: { 'Collection method': 'On Foot', 'Dietary Req': 'Gluten-free' },
+            },
+            {
+              pickNumber: 1,
+              modelParcelName: 'Single parcel',
+              refereeFirstName: 'Alex',
+              refereeSurname: 'Shaw',
+              adults: 1,
+              children: 0,
+              collectionMethod: 'collection',
+              answers: { 'Collection method': 'Bus', 'Dietary Req': '' },
+            },
+          ],
+        } satisfies SessionModelSummary),
+      ),
+    );
+
+    renderApp(`/run-sessions/${SESSION_ID}/model-summary`);
+
+    const user = userEvent.setup();
+    await user.selectOptions(await screen.findByLabelText('Order by'), 'pick-number');
+    await user.click(screen.getByRole('button', { name: 'Copy model summary' }));
+
+    expect(await navigator.clipboard.readText()).toBe(
+      'Pick #\tModel name\tClient\tCollection method\tDietary Req\n#1\tSingle parcel\tAlex Shaw\tBus\t\n#2\tFamily parcel\tJamie Rowe\tOn Foot\tGluten-free',
+    );
+  });
 });

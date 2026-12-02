@@ -8194,6 +8194,8 @@ export interface components {
              * @enum {string|null}
              */
             voucherInstruction: "provide_voucher" | "already_received" | "refer_to_admin" | null;
+            /** @description As `ModelSummaryHousehold.modelParcelName`: the name the **current** household grid gives a household of this size, looked up fresh on every read and never stored. Null when the current grid has no entry for it. */
+            modelParcelName: string | null;
         };
         /** @description At least one of the four is required; a body with none of them is a `400`. Send what the caller gave you and let the server settle it — do not normalise or pad a partial postcode yourself. */
         ReferralSearchRequest: {

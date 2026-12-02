@@ -1,7 +1,7 @@
 /*
  * The Run sheet, laid out to survive A4.
  *
- * Ten columns, among them a full address, a household's name and the referrer's
+ * Eleven columns, among them a full address, a household's model, name and the referrer's
  * comments. The page is landscape: `run-sessions-screen.module.css` sets
  * `@page { size: A4 landscape }`, and an `@page` rule is global whichever module
  * carries it, so every sheet this app prints comes out landscape — about 27cm
@@ -53,7 +53,7 @@
 
 .table {
   inline-size: 100%;
-  /* Ten columns now, two of them sentences: held wide enough on a phone that
+  /* Eleven columns now, two of them sentences: held wide enough on a phone that
      the postcode and phone numbers are not squeezed apart to make room. */
   min-inline-size: 75rem;
   border-collapse: collapse;
@@ -90,8 +90,8 @@
 /* A telephone number is read as one thing, not two short fragments. The
    screen table can scroll horizontally, which is safer than breaking a number
    mid-read; the print layout keeps its own measured column widths below. */
-.table td:nth-child(5),
-.table td:nth-child(7) {
+.table td:nth-child(6),
+.table td:nth-child(8) {
   white-space: nowrap;
   overflow-wrap: normal;
 }
@@ -146,6 +146,10 @@
 
   .client {
     inline-size: 9%;
+  }
+
+  .model {
+    inline-size: 8%;
   }
 
   .address {

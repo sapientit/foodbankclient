@@ -89,6 +89,7 @@ export function SessionReferralDetailsScreen() {
             <colgroup>
               <col className={styles.pickNumber} />
               <col className={styles.client} />
+              <col className={styles.model} />
               <col className={styles.address} />
               <col className={styles.postcode} />
               <col className={styles.phone} />
@@ -102,6 +103,7 @@ export function SessionReferralDetailsScreen() {
               <tr>
                 <th scope="col">#</th>
                 <th scope="col">Client</th>
+                <th scope="col">Model</th>
                 <th scope="col">Address</th>
                 <th scope="col">P-Code</th>
                 <th scope="col">Phone</th>
@@ -126,6 +128,7 @@ export function SessionReferralDetailsScreen() {
                     <th scope="row">
                       {householdName(referral.refereeFirstName, referral.refereeSurname)}
                     </th>
+                    <td>{referral.modelParcelName ?? '—'}</td>
                     <td>{referral.refereeAddress ?? '—'}</td>
                     <td>{referral.refereePostcode ?? '—'}</td>
                     <td>{referral.refereePhone ?? '—'}</td>
@@ -157,7 +160,7 @@ export function SessionReferralDetailsScreen() {
                             ? 'no pick number'
                             : `pick #${String(referral.pickNumber)}`
                         }, ${householdName(referral.refereeFirstName, referral.refereeSurname)}: ${referral.picklistAdmin ?? ''}`}
-                        colSpan={voucherSchemeApplies ? 10 : 9}
+                        colSpan={voucherSchemeApplies ? 11 : 10}
                       >
                         {referral.picklistAdmin}
                       </td>

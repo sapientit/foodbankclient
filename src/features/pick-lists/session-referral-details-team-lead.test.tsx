@@ -29,6 +29,7 @@ const household = (
   formId: 'form-1',
   answers: { 'Collection method': 'Car' },
   voucherInstruction: null,
+  modelParcelName: 'Family parcel',
   ...extra,
 });
 
@@ -124,6 +125,7 @@ describe('team-lead run sheet', () => {
               formId: 'form-1',
               answers: { 'Collection method': 'Car' },
               voucherInstruction: null,
+              modelParcelName: 'Family parcel',
             },
           ],
         });
@@ -137,6 +139,8 @@ describe('team-lead run sheet', () => {
     expect(within(details).getByRole('button', { name: 'Print run sheet' })).toBeInTheDocument();
     expect(screen.queryByText('St Mary’s Hall')).toBeNull();
     expect(screen.getByRole('row', { name: /Jamie Rowe/ })).toHaveTextContent('#1');
+    expect(screen.getByRole('row', { name: /Jamie Rowe/ })).toHaveTextContent('Family parcel');
+    expect(screen.getByRole('columnheader', { name: 'Model' })).toBeInTheDocument();
     expect(screen.getByText('Sam Referrer')).toBeInTheDocument();
     expect(screen.queryByText('Reason for referral')).toBeNull();
     await userEvent.setup().click(screen.getByRole('button', { name: 'Print run sheet' }));
@@ -158,6 +162,7 @@ describe('team-lead run sheet', () => {
       formId: 'form-1',
       answers: { 'Collection method': 'Car' },
       voucherInstruction: null,
+      modelParcelName: 'Family parcel',
     });
     server.use(
       http.get('/api/v1/sessions/:sessionId/referral-details', () =>
@@ -220,6 +225,7 @@ describe('team-lead run sheet', () => {
               answers: {},
               formId: 'form-1',
               voucherInstruction: null,
+              modelParcelName: 'Family parcel',
             },
           ],
         }),
@@ -232,7 +238,7 @@ describe('team-lead run sheet', () => {
       name: 'Run sheet for every household on this session',
     });
     const headings = screen.getAllByRole('columnheader');
-    expect(headings).toHaveLength(9);
+    expect(headings).toHaveLength(10);
     expect(table.querySelectorAll('colgroup > col')).toHaveLength(headings.length);
     // The long values are on the page in full rather than truncated into it:
     // the columns wrap, they do not clip.
@@ -252,7 +258,7 @@ describe('team-lead run sheet', () => {
       name: 'Run sheet for every household on this session',
     });
     const headings = within(table).getAllByRole('columnheader');
-    expect(headings).toHaveLength(10);
+    expect(headings).toHaveLength(11);
     expect(table.querySelectorAll('colgroup > col')).toHaveLength(headings.length);
   });
 

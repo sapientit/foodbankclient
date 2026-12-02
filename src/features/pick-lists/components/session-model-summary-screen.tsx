@@ -59,7 +59,6 @@ export function SessionModelSummaryScreen() {
   const adults = households.reduce((total, household) => total + household.adults, 0);
   const children = households.reduce((total, household) => total + household.children, 0);
   const copy = async () => {
-    if (order !== 'model') return;
     const rows = households
       .map((household) =>
         [
@@ -97,7 +96,7 @@ export function SessionModelSummaryScreen() {
               <option value="pick-number">Pick-list number</option>
             </select>
           </label>{' '}
-          <button disabled={order !== 'model'} onClick={() => void copy()} type="button">
+          <button onClick={() => void copy()} type="button">
             {copied ? 'Copied' : 'Copy model summary'}
           </button>
         </p>
