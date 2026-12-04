@@ -260,7 +260,7 @@ describe('a team lead listener sheet', () => {
 
     expect(await screen.findByRole('row', { name: /#1.*First time/ })).toBeInTheDocument();
     expect(screen.getByRole('row', { name: /#2.*Admin/ })).toBeInTheDocument();
-    expect(screen.getByRole('row', { name: /#3.*already received/ })).toBeInTheDocument();
+    expect(screen.getByRole('row', { name: /#3.*Received/ })).toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Pick number' })).toBeInTheDocument();
     expect(screen.getByText('#1')).toBeInTheDocument();
     expect(screen.getByText('#2')).toBeInTheDocument();
@@ -643,17 +643,17 @@ describe('a team lead listener sheet', () => {
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('row', { name: /#1.*First time/ })).getByRole('cell', {
-        name: 'First time — Provide voucher for this client',
+        name: 'First time — Voucher',
       }),
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('row', { name: /#2.*Admin/ })).getByRole('cell', {
-        name: 'Admin — Refer to administrators for voucher',
+        name: 'Admin',
       }),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole('row', { name: /#3.*already received/ })).getByRole('cell', {
-        name: 'Client has already received voucher',
+      within(screen.getByRole('row', { name: /#3.*Received/ })).getByRole('cell', {
+        name: 'Received',
       }),
     ).toBeInTheDocument();
     expect(screen.queryByText('first_time')).toBeNull();

@@ -77,9 +77,9 @@ export const FIRST_TIME_MARKER: Record<Exclude<Parcel['firstTimeMarker'], null>,
 export function voucherInstructionLabel(
   instruction: Exclude<Parcel['voucherInstruction'], null>,
 ): string {
-  if (instruction === 'provide_voucher') return 'Provide voucher for this client';
-  if (instruction === 'already_received') return 'Client has already received voucher';
-  return 'Refer to administrators for voucher';
+  if (instruction === 'provide_voucher') return 'Voucher';
+  if (instruction === 'already_received') return 'Received';
+  return 'Admin';
 }
 
 /**

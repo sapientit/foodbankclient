@@ -264,11 +264,11 @@ describe('team-lead run sheet', () => {
 
   /**
    * `screenDetails.md`, "#Session processing": the Run sheet carries the same
-   * voucher instruction and referrer comments as the Client List — from the
+   * voucher marker and referrer comments as the Client List — from the
    * referral, so a household with no pick number yet has them too. It does
    * not carry the Client List's `First?` marker.
    */
-  it("shows each household's voucher instruction, with non-blank notes on their own rows", async () => {
+  it('shows compact voucher states, with non-blank notes on their own rows', async () => {
     serveRunSheet([
       household('r1', 'Jamie', 'Rowe', 1, {
         voucherInstruction: 'provide_voucher',
@@ -278,6 +278,10 @@ describe('team-lead run sheet', () => {
         voucherInstruction: 'already_received',
         picklistAdmin: 'No tins',
       }),
+      household('r3', 'Chris', 'Dawson', 3, {
+        voucherInstruction: 'refer_to_admin',
+      }),
+      household('r4', 'Sam', 'Taylor', 4),
     ]);
 
     renderApp(`/run-sessions/${SESSION_ID}/referral-details`);
@@ -300,9 +304,11 @@ describe('team-lead run sheet', () => {
     };
     // The fixture's default Collection method answer is `Car`, so neither
     // Del? nor Ref? is ticked.
-    expect(cellsOf('Jamie Rowe')).toEqual(['', '', 'Provide voucher for this client']);
+    expect(cellsOf('Jamie Rowe')).toEqual(['', '', 'Voucher']);
     // Not yet picked for, and still shown.
-    expect(cellsOf('Alex Shaw')).toEqual(['', '', 'Client has already received voucher']);
+    expect(cellsOf('Alex Shaw')).toEqual(['', '', 'Received']);
+    expect(cellsOf('Chris Dawson')).toEqual(['', '', 'Admin']);
+    expect(cellsOf('Sam Taylor')).toEqual(['', '', '']);
     expect(
       within(table).getByRole('cell', {
         name: 'Pick list notes for pick #1, Jamie Rowe: Ring the bell twice',

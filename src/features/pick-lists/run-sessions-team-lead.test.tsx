@@ -1322,13 +1322,36 @@ describe('a team lead running a session', () => {
     expect(screen.getByRole('rowheader', { name: '#1' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Sam Taylor' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'Admin' })).toBeInTheDocument();
-    expect(
-      screen.getByRole('cell', { name: 'Provide voucher for this client' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Voucher' })).toBeInTheDocument();
     expect(screen.getByRole('cell', { name: 'To check' })).toBeInTheDocument();
     expect(
       screen.getByRole('cell', { name: 'Check pick list' }).querySelector('a'),
     ).toHaveAttribute('href', `/run-sessions/${SESSION.id}/clients/${PARCEL.id}`);
+  });
+
+  it('shows Admin in the Client List voucher cell while an administrator decision is outstanding', async () => {
+    server.use(
+      http.get('/api/v1/sessions/:id', () => HttpResponse.json(SESSION)),
+      http.post('/api/v1/sessions/:sessionId/pick-list', () => HttpResponse.json(PICK_LIST)),
+      http.get('/api/v1/sessions/:sessionId/pick-list', () =>
+        HttpResponse.json({
+          pickList: PICK_LIST,
+          parcels: [{ ...PARCEL, firstTimeMarker: 'admin', voucherInstruction: 'refer_to_admin' }],
+        }),
+      ),
+      http.get('/api/v1/sessions/:sessionId/sms-summary', () =>
+        HttpResponse.json({ sessionId: SESSION.id, unreadTotal: 0, households: [] }),
+      ),
+    );
+
+    renderApp(`/run-sessions/${SESSION.id}`);
+
+    await screen.findByRole('table', { name: 'Clients on this session' });
+    const row = screen.getByRole('rowheader', { name: '#1' }).parentElement;
+    if (row === null) throw new Error('Client row is absent');
+    const voucherCell = within(row).getAllByRole('cell').at(2);
+    if (voucherCell === undefined) throw new Error('Voucher cell is absent');
+    expect(voucherCell).toHaveTextContent('Admin');
   });
 
   /**

@@ -23,9 +23,9 @@ const VOUCHER_INSTRUCTION: Record<
   Exclude<ListenerSheetHousehold['voucherInstruction'], null>,
   string
 > = {
-  provide_voucher: 'Provide voucher for this client',
-  already_received: 'Client has already received voucher',
-  refer_to_admin: 'Refer to administrators for voucher',
+  provide_voucher: 'Voucher',
+  already_received: 'Received',
+  refer_to_admin: 'Admin',
 };
 
 export interface ListenerColumn {
@@ -134,7 +134,8 @@ export function listenerFirstTimeOrVoucherText(household: ListenerSheetHousehold
     household.voucherInstruction === null
       ? null
       : VOUCHER_INSTRUCTION[household.voucherInstruction];
-  return [firstTime, voucher].filter((value) => value !== null).join(' — ') || null;
+  const labels = [firstTime, voucher].filter((value): value is string => value !== null);
+  return [...new Set(labels)].join(' — ') || null;
 }
 
 /**

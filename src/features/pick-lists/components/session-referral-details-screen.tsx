@@ -14,7 +14,7 @@ function householdName(firstName: string | null, surname: string | null): string
 
 /**
  * The Run sheet: the session's contact list, plus the picker note, the
- * Christmas-voucher instruction and its own `Del?`/`Ref?` markers — but not
+ * Christmas-voucher marker and its own `Del?`/`Ref?` markers — but not
  * the Client List's `First?` marker, which belongs to that screen's review
  * of who is new rather than to a contact list. All come with the referral,
  * so a household nobody has picked for yet has them too.

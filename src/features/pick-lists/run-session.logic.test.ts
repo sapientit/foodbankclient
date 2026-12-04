@@ -5,6 +5,7 @@ import {
   isSessionReadOnly,
   otherAnswer,
   parcelStatus,
+  voucherInstructionLabel,
 } from './run-session.logic';
 import type { Parcel } from './queries';
 
@@ -112,6 +113,14 @@ describe('otherAnswer', () => {
 
   it('does not confuse another question with the Other question', () => {
     expect(otherAnswer({ answers: { other: 'lower case', Pets: 'Other' } })).toBeNull();
+  });
+});
+
+describe('voucherInstructionLabel', () => {
+  it('uses the compact marker words, including Admin for an administrator referral', () => {
+    expect(voucherInstructionLabel('provide_voucher')).toBe('Voucher');
+    expect(voucherInstructionLabel('already_received')).toBe('Received');
+    expect(voucherInstructionLabel('refer_to_admin')).toBe('Admin');
   });
 });
 

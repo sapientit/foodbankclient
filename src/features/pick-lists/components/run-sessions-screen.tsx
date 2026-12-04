@@ -1158,6 +1158,8 @@ function ClientRow({
   const attendance = useRecordAttendance();
   const status = parcelStatus(parcel);
   const reviewed = parcel.reviewedAt !== null;
+  const voucherLabel =
+    parcel.voucherInstruction === null ? '' : voucherInstructionLabel(parcel.voucherInstruction);
   return (
     <>
       <tr>
@@ -1188,11 +1190,7 @@ function ClientRow({
         </td>
         {voucherSchemeApplies && (
           <td className={styles.compactColumn}>
-            {parcel.voucherInstruction !== null && (
-              <span className={styles.status}>
-                {voucherInstructionLabel(parcel.voucherInstruction)}
-              </span>
-            )}
+            {voucherLabel !== '' && <span className={styles.status}>{voucherLabel}</span>}
           </td>
         )}
         <td>
