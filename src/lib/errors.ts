@@ -185,6 +185,22 @@ export function pendingPickNumbers(error: ApiError): readonly number[] | null {
 }
 
 /**
+ * The same confirm refusal's other list: referral ids holding a place with
+ * no parcel on the session at all — distinct from `pendingPickNumbers`,
+ * which has a parcel but no outcome. The server can now leave a referral
+ * without a parcel on purpose, when the client never sent its preferences
+ * (`referralsAwaitingPreferences` on generate/reconcile), so this is no
+ * longer only a race.
+ */
+export function missingParcelReferralIds(error: ApiError): readonly string[] | null {
+  const raw = error.details?.missingParcels;
+  if (!Array.isArray(raw)) return null;
+
+  const ids = raw.filter((value): value is string => typeof value === 'string');
+  return ids.length === raw.length ? ids : null;
+}
+
+/**
  * Whether a failure is the resource simply not being there.
  *
  * Read through `ApiError` rather than compared at the call site, because a

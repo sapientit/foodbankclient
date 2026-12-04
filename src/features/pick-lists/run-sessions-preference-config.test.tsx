@@ -1,9 +1,11 @@
-import { screen, waitFor } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { cleanup, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '../../../test/msw/server';
 import { renderApp } from '../../../test/render-app';
 import type { ConfigurationRelease } from '../configuration-releases/queries';
+import { referralKeys } from '../referrals/keys';
 import rawFormConfig from '../referrals/referral-form.config.json';
 import type { Referral } from '../referrals/queries';
 
@@ -193,6 +195,180 @@ describe('a team lead opening a session with preference rules', () => {
     expect(screen.queryByRole('heading', { name: 'Pick-list rules need attention' })).toBeNull();
     await waitFor(() => {
       expect(generationRequests).toBe(1);
+    });
+  });
+});
+
+/**
+ * Regression for the Sylvia Webb picklist-8 incident (2026-12-09, session
+ * f18c922a): her referral was created seconds before the screen's automatic
+ * reconciliation ran, and her parcel came back model-parcel-only — the
+ * server had her referral by then, but the client's `preferenceLines`
+ * payload did not, because `useReferrals` served a cached list from an
+ * earlier visit rather than fetching fresh. A parcel never gets a second
+ * chance at its preferences once created, so this has to be caught here,
+ * not noticed afterwards. `useReferrals`'s own comment on its `staleTime`
+ * parameter has the full reasoning; `run-sessions-screen.tsx` passes `0`.
+ */
+function cachingClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, staleTime: 60_000 },
+      mutations: { retry: false },
+    },
+  });
+}
+
+describe('reconciling a session revisited after a new referral arrived', () => {
+  it("still sends the new household's preferences, not the previous visit's cached referral list", async () => {
+    usePublishedRelease({
+      rules: [
+        {
+          when: { key: 'Tea/Coffee', hasAnswer: 'Tea' },
+          otherwise: { set: [{ stock: 'Baked beans', quantity: 1 }] },
+        },
+      ],
+    });
+
+    const jamieRowe: Referral = { ...REFERRAL, answers: { 'Tea/Coffee': 'Tea' } };
+    const sylviaWebb: Referral = {
+      ...REFERRAL,
+      id: 'referral-2',
+      refereeFirstName: 'Sylvia',
+      refereeSurname: 'Webb',
+      answers: { 'Tea/Coffee': 'Tea' },
+    };
+
+    let sessionReferrals: Referral[] = [jamieRowe];
+    let requestBody: { preferenceLines: { referralId: string }[] } | undefined;
+    server.use(
+      http.get('/api/v1/referrals', () => HttpResponse.json({ referrals: sessionReferrals })),
+      http.get('/api/v1/sessions/:sessionId/sms-summary', () =>
+        HttpResponse.json({ sessionId: 'session-1', unreadTotal: 0, households: [] }),
+      ),
+      http.post('/api/v1/sessions/:sessionId/pick-list', async ({ request }) => {
+        requestBody = (await request.json()) as typeof requestBody;
+        return HttpResponse.json({
+          id: 'pick-list-1',
+          sessionId: 'session-1',
+          status: 'draft',
+          generatedAt: '2099-08-06T09:00:00.000Z',
+          firstPrintedAt: null,
+        });
+      }),
+      http.get('/api/v1/sessions/:sessionId/pick-list', () =>
+        HttpResponse.json({
+          pickList: {
+            id: 'pick-list-1',
+            sessionId: 'session-1',
+            status: 'draft',
+            generatedAt: '2099-08-06T09:00:00.000Z',
+            firstPrintedAt: null,
+          },
+          parcels: [],
+        }),
+      ),
+    );
+
+    // Same cache the real app would keep across two visits to this screen,
+    // not `renderApp`'s default `staleTime: 0` — see `.claude/rules/testing.md`.
+    const client = cachingClient();
+
+    renderApp('/run-sessions/session-1', client);
+    await screen.findByRole('heading', { name: 'Client List' });
+    await waitFor(() => {
+      expect(requestBody).toBeDefined();
+    });
+    expect(requestBody?.preferenceLines.map((line) => line.referralId)).toEqual(['referral-1']);
+    cleanup();
+
+    // Sylvia Webb's referral has since landed on the session — within the
+    // cache's staleTime, so a stale `referrals.data` would never see her.
+    sessionReferrals = [jamieRowe, sylviaWebb];
+    requestBody = undefined;
+
+    renderApp('/run-sessions/session-1', client);
+    await screen.findByRole('heading', { name: 'Client List' });
+    await waitFor(() => {
+      expect(requestBody?.preferenceLines.map((line) => line.referralId)).toContain('referral-2');
+    });
+  });
+
+  /**
+   * The stronger form of the same fix: a team lead who never navigates away
+   * still needs a referral added while this screen is open to get its own
+   * pick list. `useReferrals`'s `staleTime: 0` alone cannot do this — it
+   * only forces a fresh fetch at mount — so this is `referralsKey` in
+   * `run-sessions-screen.tsx`, not the staleness fix on its own.
+   */
+  it('reconciles again, without remounting, once a referral is added to the open session', async () => {
+    usePublishedRelease({
+      rules: [
+        {
+          when: { key: 'Tea/Coffee', hasAnswer: 'Tea' },
+          otherwise: { set: [{ stock: 'Baked beans', quantity: 1 }] },
+        },
+      ],
+    });
+
+    const jamieRowe: Referral = { ...REFERRAL, answers: { 'Tea/Coffee': 'Tea' } };
+    const sylviaWebb: Referral = {
+      ...REFERRAL,
+      id: 'referral-2',
+      refereeFirstName: 'Sylvia',
+      refereeSurname: 'Webb',
+      answers: { 'Tea/Coffee': 'Tea' },
+    };
+
+    let sessionReferrals: Referral[] = [jamieRowe];
+    let requestBody: { preferenceLines: { referralId: string }[] } | undefined;
+    server.use(
+      http.get('/api/v1/referrals', () => HttpResponse.json({ referrals: sessionReferrals })),
+      http.get('/api/v1/sessions/:sessionId/sms-summary', () =>
+        HttpResponse.json({ sessionId: 'session-1', unreadTotal: 0, households: [] }),
+      ),
+      http.post('/api/v1/sessions/:sessionId/pick-list', async ({ request }) => {
+        requestBody = (await request.json()) as typeof requestBody;
+        return HttpResponse.json({
+          id: 'pick-list-1',
+          sessionId: 'session-1',
+          status: 'draft',
+          generatedAt: '2099-08-06T09:00:00.000Z',
+          firstPrintedAt: null,
+        });
+      }),
+      http.get('/api/v1/sessions/:sessionId/pick-list', () =>
+        HttpResponse.json({
+          pickList: {
+            id: 'pick-list-1',
+            sessionId: 'session-1',
+            status: 'draft',
+            generatedAt: '2099-08-06T09:00:00.000Z',
+            firstPrintedAt: null,
+          },
+          parcels: [],
+        }),
+      ),
+    );
+
+    const client = cachingClient();
+
+    renderApp('/run-sessions/session-1', client);
+    await screen.findByRole('heading', { name: 'Client List' });
+    await waitFor(() => {
+      expect(requestBody).toBeDefined();
+    });
+    expect(requestBody?.preferenceLines.map((line) => line.referralId)).toEqual(['referral-1']);
+
+    requestBody = undefined;
+    sessionReferrals = [jamieRowe, sylviaWebb];
+    // The same screen, still mounted — what a team lead reconciling a
+    // referral's own query would see once it refetches, without ever
+    // leaving the Clients tab.
+    void client.invalidateQueries({ queryKey: referralKeys.list({ sessionId: 'session-1' }) });
+
+    await waitFor(() => {
+      expect(requestBody?.preferenceLines.map((line) => line.referralId)).toContain('referral-2');
     });
   });
 });

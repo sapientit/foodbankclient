@@ -613,8 +613,10 @@ describe('a team lead running a session', () => {
       expect(reconciled).toBe(true);
     });
     // The marked answers are no longer sent: they are composed on every
-    // showing. Only a No longer stocked note would be, and there is none here.
-    expect(generationBody).toEqual({ preferenceLines: [] });
+    // showing. There are no preference lines here, but the server now
+    // requires an entry per referral regardless — `lines: []` is what says
+    // "checked, nothing needed" rather than "not checked yet".
+    expect(generationBody).toEqual({ preferenceLines: [{ referralId: 'referral-1', lines: [] }] });
     /*
      * `aria-disabled`, and still in the tab order. A `disabled` button cannot be
      * focused, so the reason next to it never reaches anybody using a keyboard
@@ -1213,6 +1215,59 @@ describe('a team lead running a session', () => {
     expect(refusal).toHaveTextContent('11');
   });
 
+  it('names the clients still without a pick list when the session refuses to close that way', async () => {
+    /*
+     * The server now defers creating a parcel for a referral it has not been
+     * given preferences for, rather than creating one without them — see
+     * `release-pick-list.logic.ts`. `POST /sessions/{id}/confirm` can refuse
+     * for that reason too, distinct from `pendingPickNumbers`: a household
+     * holds a place but was never given a parcel at all. This is reachable by
+     * the same kind of race as the pick-number refusal above — the button is
+     * clickable because every parcel this screen loaded has an outcome, but a
+     * referral reconciled in elsewhere between load and the tap has no parcel
+     * yet by the time the server checks.
+     */
+    const attendedParcel: Parcel = {
+      ...PARCEL,
+      reviewedAt: '2026-08-05T10:00:00.000Z',
+      attendance: 'attended',
+    };
+    server.use(
+      http.get('/api/v1/sessions/:id', () => HttpResponse.json(SESSION)),
+      http.post('/api/v1/sessions/:sessionId/pick-list', () => HttpResponse.json(PICK_LIST)),
+      http.get('/api/v1/sessions/:sessionId/pick-list', () =>
+        HttpResponse.json({ pickList: PICK_LIST, parcels: [attendedParcel] }),
+      ),
+      http.get('/api/v1/sessions/:sessionId/sms-summary', () =>
+        HttpResponse.json({ sessionId: SESSION.id, unreadTotal: 0, households: [] }),
+      ),
+      http.post('/api/v1/sessions/:sessionId/confirm', () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'CONFLICT',
+              message: 'Every household must be marked before the session can be completed.',
+              requestId: 'req-confirm',
+              details: { missingParcels: ['referral-2'] },
+            },
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+
+    renderApp(`/run-sessions/${SESSION.id}`);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Complete session' }));
+
+    const refusal = await screen.findByRole('alert');
+    expect(refusal).toHaveTextContent(
+      'Every household must be marked before the session can be completed.',
+    );
+    expect(refusal).toHaveTextContent('1 client still does not have a pick list');
+  });
+
   it('does not fetch, mark or open print sheets through a copied print URL before review', async () => {
     let printFetched = false;
     let markedPrinted = false;
@@ -1498,6 +1553,55 @@ describe('a team lead running a session', () => {
     expect(complete).not.toBeDisabled();
     expect(complete).toHaveAccessibleDescription(
       'Record an outcome for every client before completing session.',
+    );
+
+    await user.click(complete);
+
+    expect(confirmCalled).toBe(false);
+  });
+
+  it('marks Complete session aria-disabled while a client holding a place has no pick list at all', async () => {
+    /*
+     * The server now defers creating a parcel for a referral it has not been
+     * given preferences for yet (`referralsAwaitingPreferences` on generate/
+     * reconcile), rather than creating one without them. `allOutcomesRecorded`
+     * used to be `allParcelsReviewed`, which cannot see this case at all —
+     * the referral is simply absent from `parcels`, so every known parcel
+     * being reviewed does not mean every client has one.
+     */
+    let confirmCalled = false;
+    server.use(
+      http.get('/api/v1/sessions/:id', () => HttpResponse.json(SESSION)),
+      http.get('/api/v1/referrals', () =>
+        HttpResponse.json({ referrals: [{ id: 'referral-2', status: 'active' }] }),
+      ),
+      http.post('/api/v1/sessions/:sessionId/pick-list', () => HttpResponse.json(PICK_LIST)),
+      http.get('/api/v1/sessions/:sessionId/pick-list', () =>
+        HttpResponse.json({ pickList: PICK_LIST, parcels: [] }),
+      ),
+      http.get('/api/v1/sessions/:sessionId/sms-summary', () =>
+        HttpResponse.json({ sessionId: SESSION.id, unreadTotal: 0, households: [] }),
+      ),
+      http.post('/api/v1/sessions/:sessionId/confirm', () => {
+        confirmCalled = true;
+        return HttpResponse.json({ ...SESSION, status: 'confirmed' });
+      }),
+    );
+
+    renderApp(`/run-sessions/${SESSION.id}`);
+    const user = userEvent.setup();
+
+    expect(
+      await screen.findByText('1 client on this session does not have a pick list yet', {
+        exact: false,
+      }),
+    ).toBeInTheDocument();
+
+    const complete = screen.getByRole('button', { name: 'Complete session' });
+    expect(complete).toHaveAttribute('aria-disabled', 'true');
+    expect(complete).not.toBeDisabled();
+    expect(complete).toHaveAccessibleDescription(
+      'One or more clients do not have a pick list yet — reopen this tab to try again.',
     );
 
     await user.click(complete);

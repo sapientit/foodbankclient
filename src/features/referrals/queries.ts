@@ -478,12 +478,26 @@ export async function fetchReferrals(filters: ReferralListFilters): Promise<Refe
  * *every* referral that matches, so this hook and `GET /referrals` itself
  * stay exactly that. `useReferralsForCheck` below is `ReferralsScreen`'s own
  * paginated view of the same data — not a replacement for this one.
+ *
+ * `staleTime` defaults to the global 60s: fine for display, wrong for a
+ * caller about to resolve preference lines from this exact list and send
+ * them on — a referral added in that window gets a parcel either way (the
+ * server creates one for every referral it holds, not only ones the client
+ * named), but with no preference lines at all, permanently, because
+ * generation never revisits an existing parcel. `run-sessions-screen.tsx`
+ * passes `0` for that reason: this must be the session's referrals as of
+ * now, not as of up to a minute ago.
  */
-export function useReferrals(filters: ReferralListFilters = {}, enabled = true) {
+export function useReferrals(
+  filters: ReferralListFilters = {},
+  enabled = true,
+  staleTime?: number,
+) {
   return useQuery({
     queryKey: referralKeys.list(filters),
     enabled,
     queryFn: () => fetchReferrals(filters),
+    ...(staleTime === undefined ? {} : { staleTime }),
   });
 }
 

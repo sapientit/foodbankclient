@@ -1212,11 +1212,17 @@ export interface paths {
         put?: never;
         /**
          * Close the session
-         * @description The team lead's final step. Every household must be marked either
-         *     attended (delivered) or a no-show (not in) first: this refuses while
-         *     anyone is still unrecorded and says which pick numbers, because a
-         *     session closed with people unaccounted for has wrong stock figures.
-         *     Once confirmed, the session and its pick list can no longer be changed.
+         * @description The team lead's final step. Every household holding a place must be
+         *     marked either attended (delivered) or a no-show (not in) first: this
+         *     refuses while anyone is still unrecorded, because a session closed
+         *     with people unaccounted for has wrong stock figures. "Unrecorded"
+         *     covers two different things, both named on a refusal: a parcel still
+         *     `pending` (`pendingPickNumbers`), and a referral that was never given
+         *     a parcel at all (`missingParcels`) — which `POST
+         *     /sessions/{sessionId}/pick-list` can leave behind on purpose when you
+         *     have not yet supplied that household's preferences. Generate or
+         *     reconcile with its entry included, then confirm again. Once
+         *     confirmed, the session and its pick list can no longer be changed.
          *     There is no override.
          *
          *     Confirming closes the session, so **from then on a team lead cannot
@@ -1264,6 +1270,8 @@ export interface paths {
                             error?: {
                                 details?: {
                                     pendingPickNumbers?: number[];
+                                    /** @description Referral ids holding a place with no parcel on the list at all — distinct from a `pendingPickNumbers` entry, which has one but no outcome recorded yet. */
+                                    missingParcels?: string[];
                                 };
                             };
                         };
@@ -5970,19 +5978,32 @@ export interface paths {
          *     Contents are **copied** from the model parcels, so later rule edits
          *     cannot change any existing parcel.
          *
-         *     Generation is all-or-nothing. If any household due a parcel has no
-         *     configured model parcel, no new parcels are created and the administrator must
-         *     complete the household grid first.
+         *     Generation is all-or-nothing **for the household grid**: if any
+         *     household due a parcel has no configured model parcel, no new parcels
+         *     are created and the administrator must complete the household grid
+         *     first.
          *
-         *     **Preference lines are optional and belong to the client.** The body may
-         *     carry the stock items your own preference rules resolved, per referral —
-         *     the server stores the rules in each release but never reads them;
+         *     **A referral with no entry in `preferenceLines` gets no parcel this
+         *     call — this is not all-or-nothing.** The rest of the session's
+         *     households are created normally; that one is simply left for a later
+         *     call that does include it, counted in `referralsAwaitingPreferences`
+         *     rather than refusing anything. This is deliberate, not a fallback:
+         *     once created, a parcel's preferences are as fixed as its contents, so
+         *     creating one before your own rules have actually been run against it
+         *     would bake the gap in for good. A referral that genuinely needs
+         *     nothing must still appear, with `lines: []` — that is what says
+         *     "checked, nothing needed" rather than "not checked yet".
+         *
+         *     **Preference lines belong to the client.** The body may carry the
+         *     stock items your own preference rules resolved, per referral — the
+         *     server stores the rules in each release but never reads them;
          *     evaluate each referral with its own release's rules. They are merged into the parcels **this call creates**,
          *     and a preference asks for *at least* its quantity: where the model
          *     parcel already contains the item, the higher of the two wins, so a
-         *     preference can never cut a larger household's share. Send the whole
-         *     session's lines every time; entries for households that already have a
-         *     parcel are ignored and counted, not refused.
+         *     preference can never cut a larger household's share. Send an entry
+         *     for every household holding a place on the session, every time — not
+         *     only the ones with something to say; entries for households that
+         *     already have a parcel are ignored and counted, not refused.
          *
          *     **Pick-list information is optional and belongs to the client too.** The
          *     body may carry the finished text to write onto each parcel — allergies,
@@ -6023,6 +6044,8 @@ export interface paths {
                             preferenceLinesDropped?: number;
                             /** @description Supplied referrals that already had a parcel, or are not owed one. Expected on every reconciliation. */
                             preferenceReferralsIgnored?: number;
+                            /** @description Referrals that could otherwise have been given a parcel this call, but had no entry in `preferenceLines` at all — not even `lines: []` — so none was created. Not an error: send their entries and call again to pick them up. */
+                            referralsAwaitingPreferences?: number;
                         };
                     };
                 };
@@ -8419,9 +8442,12 @@ export interface components {
             firstPrintedAt: string | null;
         };
         GeneratePickListRequest: {
-            /** @description One entry per household, each naming a referral and the stock items your rules resolved for it. A referral must not appear twice. */
+            /**
+             * @description One entry per household holding a place on the session, each naming a referral and the stock items your rules resolved for it — `lines: []` for one that needs nothing. A referral must not appear twice.
+             *     **A household left out of this array gets no parcel this call.** Left out means "not checked" and is not the same as `lines: []`, which means "checked, nothing needed" — see `PreferenceLineEntry.lines` and `referralsAwaitingPreferences` on the response. Sending no body, or a body that omits a household, is only safe once every household already has a parcel.
+             */
             preferenceLines?: components["schemas"]["PreferenceLineEntry"][];
-            /** @description One entry per household **that needs a parcel note**, each naming a referral and the note to write onto the parcel this call creates for it. The note is now only the `No longer stocked: …` line, for a household whose release names stock that no longer resolves; the rest of the pick-list information is composed by you on every showing (see `Parcel.notes`) and is not sent. A referral must not appear twice. Optional, and independent of `preferenceLines` — send either, both, or no body at all. */
+            /** @description One entry per household **that needs a parcel note**, each naming a referral and the note to write onto the parcel this call creates for it. The note is now only the `No longer stocked: …` line, for a household whose release names stock that no longer resolves; the rest of the pick-list information is composed by you on every showing (see `Parcel.notes`) and is not sent. A referral must not appear twice. Unlike `preferenceLines`, a household left out of this array is unaffected — it has no note, nothing more. Optional and independent of `preferenceLines` — send either, both, or neither. */
             pickListInformation?: components["schemas"]["PickListInformationEntry"][];
         };
         PickListInformationEntry: {
@@ -8446,7 +8472,7 @@ export interface components {
              *     **It must be a referral on this session.** One that is not refuses the whole request with a `422` and `details.offSessionReferralIds` — a stale tab or the wrong session is a bug in your view of it, not something to write parcels around. A referral that *is* on the session but is not owed a parcel — cancelled, rejected, or already picked — is fine to send and is counted in `preferenceReferralsIgnored`.
              */
             referralId: string;
-            /** @description A stock item must not appear twice for one referral. */
+            /** @description A stock item must not appear twice for one referral. Empty is how a referral says its preferences were checked and nothing came out of them — that still gets the household a parcel, from the model alone, the same as any other. It is the entry being absent, not this array being empty, that holds a parcel back. */
             lines: components["schemas"]["PreferenceLine"][];
         };
         PreferenceLine: {

@@ -129,6 +129,30 @@ export function allParcelsReviewed(parcels: readonly Parcel[]): boolean {
 }
 
 /**
+ * The server now defers creating a parcel for a referral it has not been
+ * given preferences for (`referralsAwaitingPreferences` on generate/
+ * reconcile), rather than creating one without them — see
+ * `release-pick-list.logic.ts`'s own comment. `Parcel`-only checks like
+ * `allParcelsReviewed` above cannot see a referral in that state at all: it
+ * is simply absent from `parcels`, so "every parcel is reviewed" is true
+ * whether or not everybody holding a place actually has one yet.
+ *
+ * A structural parameter type, not `Referral` itself, per
+ * `.claude/rules/api-contract.md` — this stays testable with a plain object
+ * and never needs `src/api/schema`.
+ */
+const HOLDS_A_PLACE = new Set(['pending_review', 'active', 'reviewed']);
+
+export function referralsAwaitingParcels<
+  T extends { readonly id: string; readonly status: string },
+>(referrals: readonly T[], parcels: readonly { readonly referralId: string }[]): readonly T[] {
+  const parceled = new Set(parcels.map((parcel) => parcel.referralId));
+  return referrals.filter(
+    (referral) => HOLDS_A_PLACE.has(referral.status) && !parceled.has(referral.id),
+  );
+}
+
+/**
  * Why an unavailable session-wide control cannot be used yet, in the team
  * lead's own words. One copy, so the persistent sentence on the Clients tab
  * and the toast a control's own tab or button repeats on a press can never
@@ -139,6 +163,8 @@ export const STOCK_CHECK_UNAVAILABLE_REASON =
   'Check every pick list before the stock check — until then the quantities are still moving.';
 export const COMPLETE_SESSION_UNAVAILABLE_REASON =
   'Record an outcome for every client before completing session.';
+export const COMPLETE_SESSION_AWAITING_PARCELS_REASON =
+  'One or more clients do not have a pick list yet — reopen this tab to try again.';
 
 const NAME_ORDER = new Intl.Collator('en-GB', { sensitivity: 'base' });
 

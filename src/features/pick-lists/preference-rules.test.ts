@@ -290,7 +290,7 @@ describe('validatePreferenceRules', () => {
     ]);
   });
 
-  it('uses $dummy to consume Toothbrush before a later $selectedAnswer rule without a parcel line', () => {
+  it('uses $dummy to consume Toothbrush before a later $selectedAnswer rule, resolving to no lines rather than no entry', () => {
     const rules: readonly PreferenceRule[] = [
       {
         when: { key: 'Toiletries', hasAnswer: 'Toothbrush' },
@@ -318,7 +318,9 @@ describe('validatePreferenceRules', () => {
         rules,
         TOOTHBRUSH_PREFERENCE,
       ),
-    ).toEqual([]);
+      // An entry with no lines, not no entry — the server now reads a
+      // missing entry as "not yet checked" and withholds the parcel.
+    ).toEqual([{ referralId: 'r1', lines: [] }]);
   });
 
   it('adds output from each selected answer while attention remains dominant', () => {

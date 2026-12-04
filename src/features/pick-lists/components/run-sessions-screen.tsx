@@ -24,7 +24,13 @@ import { Spinner } from '../../../components/spinner';
 import { Toast } from '../../../components/toast';
 import { useToast } from '../../../components/use-toast';
 import { classNames } from '../../../lib/class-names';
-import { ApiError, describeApiError, isNotFound, pendingPickNumbers } from '../../../lib/errors';
+import {
+  ApiError,
+  describeApiError,
+  isNotFound,
+  missingParcelReferralIds,
+  pendingPickNumbers,
+} from '../../../lib/errors';
 import { formatSessionDate, formatTimeRange, londonToday } from '../../../lib/london-time';
 import { deliveryLabel, standingFromCapacity } from '../../../lib/session-description';
 import { useSession, useSessions, type Session } from '../../sessions/queries';
@@ -61,6 +67,7 @@ import {
 } from '../queries';
 import { pickListKeys } from '../keys';
 import {
+  COMPLETE_SESSION_AWAITING_PARCELS_REASON,
   COMPLETE_SESSION_UNAVAILABLE_REASON,
   FIRST_TIME_MARKER,
   PRINT_UNAVAILABLE_REASON,
@@ -71,6 +78,7 @@ import {
   isSessionReadOnly,
   missedLabel,
   parcelStatus,
+  referralsAwaitingParcels,
   voucherInstructionLabel,
 } from '../run-session.logic';
 import { SmsRemindersAction } from './sms-panel';
@@ -224,6 +232,7 @@ export function SessionLine({ session }: { session: Session }) {
  */
 function SessionActions({
   allOutcomesRecorded,
+  completeUnavailableReason,
   completing,
   onComplete,
   onToggleStockCheck,
@@ -234,6 +243,7 @@ function SessionActions({
   stockCheckPanelId,
 }: {
   readonly allOutcomesRecorded: boolean;
+  readonly completeUnavailableReason: string;
   readonly completing: boolean;
   readonly onComplete: () => void;
   readonly onToggleStockCheck: () => void;
@@ -313,7 +323,7 @@ function SessionActions({
             aria-describedby={completeReasonId}
             aria-disabled
             onClick={() => {
-              showToast(COMPLETE_SESSION_UNAVAILABLE_REASON);
+              showToast(completeUnavailableReason);
             }}
             type="button"
           >
@@ -329,9 +339,7 @@ function SessionActions({
               reading the Clients tab, same as the two below it. */}
           {printUnavailable && <p>{PRINT_UNAVAILABLE_REASON}</p>}
           {stockCheckUnavailable && <p id={stockCheckReasonId}>{STOCK_CHECK_UNAVAILABLE_REASON}</p>}
-          {completeUnavailable && (
-            <p id={completeReasonId}>{COMPLETE_SESSION_UNAVAILABLE_REASON}</p>
-          )}
+          {completeUnavailable && <p id={completeReasonId}>{completeUnavailableReason}</p>}
         </div>
       )}
       <Toast message={toastMessage} />
@@ -741,9 +749,21 @@ export function RunSessionDetailScreen() {
    */
   const stockCheckPanelId = useId();
   const [stockCheckOpen, setStockCheckOpen] = useState(false);
-  const referrals = useReferrals({ sessionId });
+  // staleTime 0: a referral that lands in this session must be in this list
+  // before pick-list generation reads it below — see `useReferrals`'s comment.
+  const referrals = useReferrals({ sessionId }, true, 0);
   const stockItems = useStockItems();
-  const requested = useRef<string | null>(null);
+  const requestedReadOnly = useRef<string | null>(null);
+  /**
+   * The referral-id set this screen last reconciled for, keyed with the
+   * session id so switching sessions always differs. The server now defers
+   * creating a parcel for any referral missing from a call's `preferenceLines`
+   * (`referralsAwaitingPreferences`) rather than creating one without
+   * preferences, so a referral added to the session while this screen stays
+   * open — the Sylvia Webb incident, 2026-12-09 — must trigger another
+   * reconcile call once it is in `referrals.data`, not just the one on mount.
+   */
+  const reconciledReferralsFor = useRef<string | null>(null);
   const [pickListSessionId, setPickListSessionId] = useState('');
   const reconcile = useReconcilePickList(setPickListSessionId);
   /*
@@ -785,6 +805,16 @@ export function RunSessionDetailScreen() {
     () => publishedReleaseHealth?.errors ?? [],
     [publishedReleaseHealth],
   );
+  // Order-insensitive, so a refetch that returns the same households in a
+  // different order is not a new set to reconcile for.
+  const referralsKey = useMemo(
+    () =>
+      `${sessionId}:${[...(referrals.data ?? [])]
+        .map((referral) => referral.id)
+        .sort()
+        .join(',')}`,
+    [sessionId, referrals.data],
+  );
 
   useEffect(() => {
     /*
@@ -800,8 +830,8 @@ export function RunSessionDetailScreen() {
      * unreadable because a rule names a stock item that has since been retired
      * would lose the record of a session that has already happened.
      */
-    if (readOnly === true && sessionId !== '' && requested.current !== sessionId) {
-      requested.current = sessionId;
+    if (readOnly === true && sessionId !== '' && requestedReadOnly.current !== sessionId) {
+      requestedReadOnly.current = sessionId;
       setPickListSessionId(sessionId);
       return;
     }
@@ -809,15 +839,16 @@ export function RunSessionDetailScreen() {
     if (
       readOnly === false &&
       sessionId !== '' &&
-      requested.current !== sessionId &&
+      reconciledReferralsFor.current !== referralsKey &&
       referrals.data !== undefined &&
       !referrals.isFetching &&
       stockItems.data !== undefined &&
       parsedReleases !== undefined &&
       !releases.isError &&
-      preferenceRuleErrors.length === 0
+      preferenceRuleErrors.length === 0 &&
+      !reconcile.isPending
     ) {
-      requested.current = sessionId;
+      reconciledReferralsFor.current = referralsKey;
       setPickListSessionId('');
       const { preferenceLines, pickListInformation } = resolvePickListBody(
         referrals.data,
@@ -837,6 +868,7 @@ export function RunSessionDetailScreen() {
     reconcile,
     referrals.data,
     referrals.isFetching,
+    referralsKey,
     releases.isError,
     sessionId,
     stockItems.data,
@@ -964,7 +996,21 @@ export function RunSessionDetailScreen() {
   if (pickListSessionId !== sessionId) return null;
   if (pickList.data === undefined && !noPickList) return null;
   const currentParcels = (pickList.data?.parcels ?? []).filter(isCurrentParcel);
-  const allOutcomesRecorded = currentParcels.every((parcel) => parcel.attendance !== 'pending');
+  // Every parcel the list has at all, cancelled included — a cancelled
+  // parcel still means this referral was given one, not that it is awaiting
+  // one. `referrals.data` is never undefined here: `preparing` (and so this
+  // branch) requires it, same as `stockItems.data` and `parsedReleases` above.
+  const awaitingParcels = referralsAwaitingParcels(
+    referrals.data ?? [],
+    pickList.data?.parcels ?? [],
+  );
+  const allOutcomesRecorded =
+    awaitingParcels.length === 0 &&
+    currentParcels.every((parcel) => parcel.attendance !== 'pending');
+  const completeUnavailableReason =
+    awaitingParcels.length > 0
+      ? COMPLETE_SESSION_AWAITING_PARCELS_REASON
+      : COMPLETE_SESSION_UNAVAILABLE_REASON;
   // Voucher dates are administrator-only. The server instead derives an
   // instruction for every parcel in an in-range session, which lets team leads
   // see whether the scheme applies without receiving the dates themselves.
@@ -996,8 +1042,23 @@ export function RunSessionDetailScreen() {
                   : 'created — print again to include them.'}
               </p>
             )}
+          {/*
+           * Guessed wording and placement — not settled with Pete.
+           * `OPEN-QUESTIONS.md` Q56 owns this guess. Without it, a household
+           * the server is withholding a parcel for (because its preferences
+           * have not been resolved yet) is invisible on this screen: it is
+           * simply absent from the table below, with nothing to say so.
+           */}
+          {awaitingParcels.length > 0 && (
+            <p className={styles.reconciledNotice} role="status">
+              {awaitingParcels.length} client{awaitingParcels.length === 1 ? '' : 's'} on this
+              session do{awaitingParcels.length === 1 ? 'es' : ''} not have a pick list yet — reopen
+              this tab to try again.
+            </p>
+          )}
           <SessionActions
             allOutcomesRecorded={allOutcomesRecorded}
+            completeUnavailableReason={completeUnavailableReason}
             completing={complete.isPending}
             onComplete={() => {
               complete.mutate(sessionId, {
@@ -1092,32 +1153,46 @@ export function RunSessionDetailScreen() {
 /**
  * Why a session would not close.
  *
- * `POST /sessions/{id}/confirm` refuses while anybody is still unmarked and
- * names them in `details.pendingPickNumbers`. **Those numbers are the whole
- * point of showing this**: a team leader at the end of a session needs to know
- * who is missing, not that something went wrong, and there is no override to
- * offer them instead.
+ * `POST /sessions/{id}/confirm` refuses while anybody is still unmarked, and
+ * that is now two distinct lists, both named here: `details.pendingPickNumbers`
+ * (a parcel exists but has no outcome) and `details.missingParcels` (a
+ * referral holding a place with no parcel on the list at all — see
+ * `referralsAwaitingParcels`). **Those are the whole point of showing this**:
+ * a team leader at the end of a session needs to know who is missing, not
+ * that something went wrong, and there is no override to offer instead.
  *
- * Only reachable in a race — the button is disabled until every parcel on
- * screen has an outcome — which is exactly why it went unnoticed that the
- * button did nothing at all. `ErrorNotice` handles everything else this call
- * can fail with, including the `409` that arrives without the numbers.
+ * `completeUnavailableReason` already gates the button on both, so this is
+ * only reachable in a race between that check and the server's — which is
+ * exactly why it went unnoticed that the button did nothing at all, before
+ * `pendingPickNumbers` was handled here. `ErrorNotice` handles everything
+ * else this call can fail with, including a `409` that arrives without
+ * either list.
  */
 const PICK_NUMBER_LIST = new Intl.ListFormat('en-GB', { style: 'long', type: 'conjunction' });
 
 function SessionRefusal({ error }: { error: unknown }) {
   if (!(error instanceof ApiError)) return <ErrorNotice error={error} />;
 
-  const pending = pendingPickNumbers(error);
-  if (pending === null || pending.length === 0) return <ErrorNotice error={error} />;
+  const pending = pendingPickNumbers(error) ?? [];
+  const missing = missingParcelReferralIds(error) ?? [];
+  if (pending.length === 0 && missing.length === 0) return <ErrorNotice error={error} />;
 
   return (
     <div className={styles.refusal} role="alert">
       <p>{describeApiError(error)}</p>
-      <p>
-        Still to be marked:{' '}
-        <strong>{PICK_NUMBER_LIST.format(pending.map((number) => `#${String(number)}`))}</strong>.
-      </p>
+      {pending.length > 0 && (
+        <p>
+          Still to be marked:{' '}
+          <strong>{PICK_NUMBER_LIST.format(pending.map((number) => `#${String(number)}`))}</strong>.
+        </p>
+      )}
+      {missing.length > 0 && (
+        <p>
+          {missing.length} client{missing.length === 1 ? '' : 's'} still{' '}
+          {missing.length === 1 ? 'does' : 'do'} not have a pick list. Reopen the Clients tab to try
+          again.
+        </p>
+      )}
     </div>
   );
 }

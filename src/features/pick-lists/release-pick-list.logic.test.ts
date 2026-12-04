@@ -147,7 +147,9 @@ describe('resolvePickListBody', () => {
 
     const result = resolvePickListBody(referrals, [SOAP], parseReleases([HISTORIC]));
 
-    expect(result.preferenceLines).toEqual([]);
+    // An entry with no lines, not no entry — this referral *was* resolved
+    // against its own release; the dropped item is only a picker note.
+    expect(result.preferenceLines).toEqual([{ referralId: 'r-old', lines: [] }]);
     expect(result.pickListInformation).toEqual([
       { referralId: 'r-old', notes: 'No longer stocked: Marmite.' },
     ]);
@@ -174,9 +176,26 @@ describe('resolvePickListBody', () => {
 
     const result = resolvePickListBody(referrals, [SOAP], parseReleases([CURRENT, HISTORIC]));
 
-    expect(result.preferenceLines).toEqual([
-      { referralId: 'r-current', lines: [{ stockItemId: 'soap', quantity: 1 }] },
-    ]);
+    // Both are resolved — the historic one just comes to no lines, since
+    // nothing on it has an active match for "Marmite".
+    expect(result.preferenceLines).toEqual(
+      expect.arrayContaining([
+        { referralId: 'r-current', lines: [{ stockItemId: 'soap', quantity: 1 }] },
+        { referralId: 'r-old', lines: [] },
+      ]),
+    );
+  });
+
+  it('still sends an entry, with lines: [], for a referral that answered no preference at all', () => {
+    // The common case, not an edge case: most households answer nothing a
+    // preference rule matches. Before the server started refusing to create
+    // a parcel for a referral missing from `preferenceLines` entirely, this
+    // was indistinguishable from "not resolved yet" — it must not be now.
+    const referrals = [referral({ id: 'r-no-preferences', formId: 'form-current' })];
+
+    const result = resolvePickListBody(referrals, [SOAP], parseReleases([CURRENT]));
+
+    expect(result.preferenceLines).toEqual([{ referralId: 'r-no-preferences', lines: [] }]);
   });
 
   it('resolves nothing for a referral with no known release, and never throws over it', () => {

@@ -79,3 +79,32 @@ spreadsheet, where a repeated heading row would be in the way. The guess is mark
 **A:**
 
 ---
+
+## Q56 — Should Run a Session warn when a referral's preferences couldn't be resolved?
+
+`Status: open` · `Raised by: client` · `Blocks: nothing — the parcel is created from the model parcel alone, silently, meanwhile`
+
+**Not Sylvia Webb's actual cause — see below.** Raised while investigating her parcel on picklist 8
+for the 2026-12-09 session, which came back with full model parcel contents but none of her stated
+preferences. The production data later showed her referral shared the same, published `formId` as
+every other referral on that session, which ruled this out: the real cause was a client-side
+referral-staleness race, fixed directly (see `useReferrals`'s `staleTime` parameter and
+`run-sessions-preference-config.test.tsx`, "reconciling a session revisited after a new referral
+arrived").
+
+This question survives that finding because it names a real, separate, still-open gap noticed along
+the way: `resolvePickListBody` (`release-pick-list.logic.ts`) is built and tested
+(`release-pick-list.logic.test.ts`, "resolves nothing for a referral with no known release") to fall
+back to **no preference lines and no note** for a referral whose `formId` is `null`, or whose release
+the bulk read did not return. That fallback is deliberate — the same "genuinely unknown legacy data"
+case `referral-detail-screen` already shows — but nothing on `run-sessions-screen.tsx` tells the team
+lead it happened for a given household. The parcel looks like an ordinary one; there is no count, no
+banner, no asterisk on the pick number.
+
+**Question for Pete:** when generating or reconciling a pick list, should the screen warn when one or
+more referrals fell back to model-parcel-only because their release couldn't be resolved — and if so,
+what should it say, and should it name the household or just give a count?
+
+**A:**
+
+---

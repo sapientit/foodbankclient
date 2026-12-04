@@ -202,6 +202,17 @@ function resolveReferralLines(
   };
 }
 
+/**
+ * **Always one entry per referral, `lines: []` included.** The server now
+ * refuses to create a parcel for a referral with no entry at all — that is
+ * how it tells "checked, nothing needed" from "not checked yet" — so a
+ * referral resolved here and left out would get no parcel this call, not a
+ * model-only one: the household simply never appears on the pick list.
+ * Dropping zero-line referrals was correct under the old contract, where an
+ * absent entry and `lines: []` meant the same thing; it is a bug under this
+ * one. See `../../../API.md`/`openapi.yaml` in `../foodbankserver`, "Generate
+ * or reconcile the pick list", and the server's own breaking-change note.
+ */
 export function resolvePreferenceLines(
   referrals: readonly Pick<Referral, 'id' | 'adults' | 'children' | 'answers'>[],
   stockItems: readonly StockItem[],
@@ -212,9 +223,9 @@ export function resolvePreferenceLines(
   if (health.errors.length > 0)
     throw new Error(`Preference rule configuration is invalid: ${health.errors.join(' ')}`);
   const activeByName = activeStockItemsByName(stockItems);
-  return referrals.flatMap((referral) => {
+  return referrals.map((referral) => {
     const { referralId, lines } = resolveReferralLines(referral, rules, activeByName);
-    return lines.length === 0 ? [] : [{ referralId, lines: [...lines] }];
+    return { referralId, lines: [...lines] };
   });
 }
 

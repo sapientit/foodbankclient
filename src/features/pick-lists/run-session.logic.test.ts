@@ -5,6 +5,7 @@ import {
   isSessionReadOnly,
   otherAnswer,
   parcelStatus,
+  referralsAwaitingParcels,
   voucherInstructionLabel,
 } from './run-session.logic';
 import type { Parcel } from './queries';
@@ -167,5 +168,39 @@ describe('byPickNumber', () => {
     const rows = [household(2, 'B'), household(1, 'A')];
     byPickNumber(rows);
     expect(rows.map((row) => row.pickNumber)).toEqual([2, 1]);
+  });
+});
+
+describe('referralsAwaitingParcels', () => {
+  const referral = (id: string, status: string) => ({ id, status });
+
+  it('names a referral holding a place that has no parcel on the list at all', () => {
+    const referrals = [referral('r1', 'active'), referral('r2', 'active')];
+    const parcels = [{ referralId: 'r1' }];
+
+    expect(referralsAwaitingParcels(referrals, parcels)).toEqual([referral('r2', 'active')]);
+  });
+
+  it('does not name a referral that already has a parcel, cancelled included', () => {
+    const referrals = [referral('r1', 'active')];
+    const parcels = [{ referralId: 'r1' }];
+
+    expect(referralsAwaitingParcels(referrals, parcels)).toEqual([]);
+  });
+
+  it('never names a referral that is not holding a place at all', () => {
+    const referrals = [referral('r1', 'cancelled'), referral('r2', 'rejected')];
+
+    expect(referralsAwaitingParcels(referrals, [])).toEqual([]);
+  });
+
+  it('covers every status that does hold a place: pending_review, active and reviewed', () => {
+    const referrals = [
+      referral('r1', 'pending_review'),
+      referral('r2', 'active'),
+      referral('r3', 'reviewed'),
+    ];
+
+    expect(referralsAwaitingParcels(referrals, [])).toEqual(referrals);
   });
 });

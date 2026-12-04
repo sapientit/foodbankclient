@@ -93,9 +93,15 @@ export interface ResolvedPickListBody {
  * everything else in the Information for pickers is composed on display.
  *
  * A referral whose `formId` is `null`, or names a release the bulk read did
- * not return, resolves to no preference lines and no picker note — there is
- * no known structure to evaluate a rule against, the same "genuinely unknown
- * legacy data" fallback `referral-detail-screen` applies to display.
+ * not return, is left out of `preferenceLines` entirely — there is no known
+ * structure to evaluate a rule against, the same "genuinely unknown legacy
+ * data" fallback `referral-detail-screen` applies to display. Since the
+ * server now refuses to create a parcel for a referral missing from
+ * `preferenceLines` at all (`referralsAwaitingPreferences`), that omission is
+ * exactly right: it is not evaluated, so it must not be created yet. Every
+ * referral this function *can* resolve gets an entry regardless of how many
+ * lines it comes to, `lines: []` included — see `resolvePreferenceLines`'s
+ * own comment.
  */
 export function resolvePickListBody(
   referrals: readonly Referral[],
@@ -138,9 +144,7 @@ export function resolvePickListBody(
       );
     } else {
       for (const result of resolveHistoricPreferenceLines(group, stockItems, release.rules)) {
-        if (result.lines.length > 0) {
-          preferenceLines.push({ referralId: result.referralId, lines: [...result.lines] });
-        }
+        preferenceLines.push({ referralId: result.referralId, lines: [...result.lines] });
         if (result.unavailableStock.length > 0) {
           unavailableStockByReferralId.set(result.referralId, result.unavailableStock);
         }
