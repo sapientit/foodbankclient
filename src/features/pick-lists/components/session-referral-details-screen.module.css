@@ -130,7 +130,8 @@
 
   /*
    * The widths, as percentages so they hold at any paper size. The pick number
-   * gets enough room for `#20` plus its cell padding on one line. The postcode and
+   * gets enough room for `#20`, and the delivery and referrer headings have room
+   * for `Del?` and `Ref?`, plus their cell padding on one line. The postcode and
    * phone columns keep the room measured at 10pt for the older seven-column
    * sheet, about 2.2cm and 2.9cm: the postcode and phone columns each
    * have to hold their own heading and their longest real value — `GU23 4XX`,
@@ -172,7 +173,7 @@
 
   .delivery,
   .referrerFlag {
-    inline-size: 3%;
+    inline-size: 5%;
     text-align: center;
   }
 
@@ -180,10 +181,12 @@
     inline-size: 11%;
   }
 
-  .pickNumber,
-  .postcode,
-  .phone,
-  .referrerPhone {
+  .table th:nth-child(1),
+  .table td:nth-child(1),
+  .table th:nth-child(9),
+  .table th:nth-child(10),
+  .table td:nth-child(6),
+  .table td:nth-child(8) {
     white-space: nowrap;
     overflow-wrap: normal;
   }

@@ -270,7 +270,7 @@ describe('team-lead run sheet', () => {
    */
   it('shows compact voucher states, with non-blank notes on their own rows', async () => {
     serveRunSheet([
-      household('r1', 'Jamie', 'Rowe', 1, {
+      household('r1', 'Jamie', 'Rowe', 20, {
         voucherInstruction: 'provide_voucher',
         picklistAdmin: 'Ring the bell twice',
       }),
@@ -311,7 +311,7 @@ describe('team-lead run sheet', () => {
     expect(cellsOf('Sam Taylor')).toEqual(['', '', '']);
     expect(
       within(table).getByRole('cell', {
-        name: 'Pick list notes for pick #1, Jamie Rowe: Ring the bell twice',
+        name: 'Pick list notes for pick #20, Jamie Rowe: Ring the bell twice',
       }),
     ).toBeInTheDocument();
     expect(
