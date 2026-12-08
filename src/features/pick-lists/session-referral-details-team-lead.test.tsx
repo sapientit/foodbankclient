@@ -120,7 +120,7 @@ describe('team-lead run sheet', () => {
               refereePhone: '01483 123456',
               referrerName: 'Sam Referrer',
               referrerPhone: '01483 999999',
-              pickNumber: 1,
+              pickNumber: 20,
               picklistAdmin: null,
               formId: 'form-1',
               answers: { 'Collection method': 'Car' },
@@ -138,7 +138,7 @@ describe('team-lead run sheet', () => {
     const details = screen.getByRole('region', { name: 'Run sheet' });
     expect(within(details).getByRole('button', { name: 'Print run sheet' })).toBeInTheDocument();
     expect(screen.queryByText('St Mary’s Hall')).toBeNull();
-    expect(screen.getByRole('row', { name: /Jamie Rowe/ })).toHaveTextContent('#1');
+    expect(screen.getByRole('row', { name: /Jamie Rowe/ })).toHaveTextContent('#20');
     expect(screen.getByRole('row', { name: /Jamie Rowe/ })).toHaveTextContent('Family parcel');
     expect(screen.getByRole('columnheader', { name: 'Model' })).toBeInTheDocument();
     expect(screen.getByText('Sam Referrer')).toBeInTheDocument();

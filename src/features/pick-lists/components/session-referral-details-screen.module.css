@@ -129,7 +129,8 @@
   }
 
   /*
-   * The widths, as percentages so they hold at any paper size. The postcode and
+   * The widths, as percentages so they hold at any paper size. The pick number
+   * gets enough room for `#20` plus its cell padding on one line. The postcode and
    * phone columns keep the room measured at 10pt for the older seven-column
    * sheet, about 2.2cm and 2.9cm: the postcode and phone columns each
    * have to hold their own heading and their longest real value — `GU23 4XX`,
@@ -141,7 +142,7 @@
    * The Voucher column is wide enough for `administrators` on one line.
    */
   .pickNumber {
-    inline-size: 3%;
+    inline-size: 5%;
   }
 
   .client {
