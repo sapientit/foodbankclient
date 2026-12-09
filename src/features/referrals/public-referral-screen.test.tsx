@@ -262,6 +262,14 @@ describe('the public referral form', () => {
     expect(await screen.findByRole('img', { name: 'Foodbank logo' })).toBeInTheDocument();
   });
 
+  it('allows browser autofill for the referrer name, but not the client names', async () => {
+    renderRefer();
+
+    expect(await screen.findByLabelText(/Referrer's name/)).toHaveAttribute('autocomplete', 'name');
+    expect(screen.getByLabelText(/Client's first name/)).toHaveAttribute('autocomplete', 'off');
+    expect(screen.getByLabelText(/Client's surname/)).toHaveAttribute('autocomplete', 'off');
+  });
+
   it('issues no auth request for an unauthenticated visitor', async () => {
     renderRefer();
 

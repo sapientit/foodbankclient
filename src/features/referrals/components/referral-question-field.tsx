@@ -19,6 +19,7 @@ import {
   type AnswerValue,
 } from '../referral-form.logic';
 import { keyFieldSpec, YES, type KeyFieldControl } from '../referral-key-fields';
+import type { KeyFieldName } from '../referral-form-definition';
 import {
   HOUSEHOLD_AGE_BANDS,
   HOUSEHOLD_GENDERS,
@@ -279,7 +280,7 @@ function KeyFieldControlField(props: ControlProps & { question: KeyFieldQuestion
     case 'yesNo':
       return <YesNoControl {...props} />;
     case 'longText':
-      return <PlainInput {...props} control={control} multiline />;
+      return <PlainInput {...props} control={control} field={props.question.field} multiline />;
     // Everything else is a single-line input differing only in its keyboard,
     // its autocomplete hint and its length bound — all of which `PlainInput`
     // reads off the control.
@@ -289,7 +290,7 @@ function KeyFieldControlField(props: ControlProps & { question: KeyFieldQuestion
     case 'date':
     case 'postcode':
     case 'count':
-      return <PlainInput {...props} control={control} />;
+      return <PlainInput {...props} control={control} field={props.question.field} />;
   }
 }
 
@@ -306,11 +307,24 @@ const AUTOCOMPLETE: Readonly<Record<string, string>> = {
   postcode: 'postal-code',
 };
 
+/**
+ * Browser profile data belongs to the referrer completing the form, not the
+ * client they are referring. Name fields need an explicit distinction because
+ * their otherwise identical text controls give the browser nothing to work
+ * from and it can offer the referrer's name for the client.
+ */
+const AUTOCOMPLETE_BY_FIELD: Readonly<Partial<Record<KeyFieldName, string>>> = {
+  referrerName: 'name',
+  refereeFirstName: 'off',
+  refereeSurname: 'off',
+};
+
 function PlainInput({
   control,
+  field,
   multiline = false,
   ...props
-}: ControlProps & { control: KeyFieldControl; multiline?: boolean }) {
+}: ControlProps & { control: KeyFieldControl; field: KeyFieldName; multiline?: boolean }) {
   const text = typeof props.value === 'string' ? props.value : '';
   const shared = {
     'aria-describedby': props.describedBy,
@@ -338,7 +352,7 @@ function PlainInput({
   return (
     <input
       {...shared}
-      autoComplete={AUTOCOMPLETE[control.kind]}
+      autoComplete={AUTOCOMPLETE_BY_FIELD[field] ?? AUTOCOMPLETE[control.kind]}
       className={styles.input}
       // `count` is a text input on purpose: `<input type="number">` cannot tell
       // an empty box from a lone minus sign, and on a phone it offers a spinner
