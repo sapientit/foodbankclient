@@ -262,12 +262,54 @@ describe('the public referral form', () => {
     expect(await screen.findByRole('img', { name: 'Foodbank logo' })).toBeInTheDocument();
   });
 
-  it('allows browser autofill for the referrer name, but not the client names', async () => {
+  it('keeps referrer and client personal details in separate browser autofill sections', async () => {
+    const user = userEvent.setup();
     renderRefer();
 
-    expect(await screen.findByLabelText(/Referrer's name/)).toHaveAttribute('autocomplete', 'name');
-    expect(screen.getByLabelText(/Client's first name/)).toHaveAttribute('autocomplete', 'off');
-    expect(screen.getByLabelText(/Client's surname/)).toHaveAttribute('autocomplete', 'off');
+    expect(await screen.findByLabelText(/Referrer's name/)).toHaveAttribute(
+      'autocomplete',
+      'section-referrer name',
+    );
+    expect(screen.getByLabelText(/Referrer's email address/)).toHaveAttribute(
+      'autocomplete',
+      'section-referrer email',
+    );
+    expect(screen.getByLabelText(/Referrer's contact number/)).toHaveAttribute(
+      'autocomplete',
+      'section-referrer tel',
+    );
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: /Referrer's organisation/ }),
+      '__not-listed__',
+    );
+    expect(screen.getByLabelText(/What is the name of your organisation/)).toHaveAttribute(
+      'autocomplete',
+      'section-referrer organization',
+    );
+    expect(screen.getByLabelText(/Client's first name/)).toHaveAttribute(
+      'autocomplete',
+      'section-client given-name',
+    );
+    expect(screen.getByLabelText(/Client's surname/)).toHaveAttribute(
+      'autocomplete',
+      'section-client family-name',
+    );
+    expect(screen.getByLabelText(/Client's date of birth/)).toHaveAttribute(
+      'autocomplete',
+      'section-client bday',
+    );
+    expect(screen.getByLabelText(/First line of address/)).toHaveAttribute(
+      'autocomplete',
+      'section-client street-address',
+    );
+    expect(screen.getByLabelText(/Client's postcode/)).toHaveAttribute(
+      'autocomplete',
+      'section-client postal-code',
+    );
+    expect(screen.getByLabelText(/Client's contact number/)).toHaveAttribute(
+      'autocomplete',
+      'section-client tel',
+    );
   });
 
   it('issues no auth request for an unauthenticated visitor', async () => {

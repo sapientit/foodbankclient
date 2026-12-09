@@ -308,15 +308,20 @@ const AUTOCOMPLETE: Readonly<Record<string, string>> = {
 };
 
 /**
- * Browser profile data belongs to the referrer completing the form, not the
- * client they are referring. Name fields need an explicit distinction because
- * their otherwise identical text controls give the browser nothing to work
- * from and it can offer the referrer's name for the client.
+ * The referrer completing the form and the client being referred are separate
+ * browser-autofill subjects. Section tokens stop choosing the referrer's
+ * profile from completing a second person's fields as part of the same form.
  */
 const AUTOCOMPLETE_BY_FIELD: Readonly<Partial<Record<KeyFieldName, string>>> = {
-  referrerName: 'name',
-  refereeFirstName: 'off',
-  refereeSurname: 'off',
+  referrerName: 'section-referrer name',
+  referrerEmail: 'section-referrer email',
+  referrerPhone: 'section-referrer tel',
+  refereeFirstName: 'section-client given-name',
+  refereeSurname: 'section-client family-name',
+  refereeDateOfBirth: 'section-client bday',
+  refereeAddress: 'section-client street-address',
+  refereePostcode: 'section-client postal-code',
+  refereePhone: 'section-client tel',
 };
 
 function PlainInput({
@@ -342,6 +347,7 @@ function PlainInput({
     return (
       <textarea
         {...shared}
+        autoComplete={AUTOCOMPLETE_BY_FIELD[field] ?? AUTOCOMPLETE[control.kind]}
         className={styles.textarea}
         maxLength={'maxLength' in control ? control.maxLength : undefined}
         rows={2}
@@ -521,6 +527,7 @@ function OrganisationControl(props: ControlProps & { maxLength: number }) {
           <input
             aria-describedby={props.describedBy}
             aria-invalid={props.error === undefined ? undefined : true}
+            autoComplete="section-referrer organization"
             className={styles.input}
             disabled={!props.enabled}
             id={otherId}
