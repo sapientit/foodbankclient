@@ -596,7 +596,8 @@ describe('a team lead running a session', () => {
         expect(params.id).toBe(PARCEL.id);
         expect(savedLines).toBe(1);
         markedReviewed = true;
-        return HttpResponse.json({});
+        // The contract's answer: the patch writes `reviewedAt` into the cache.
+        return HttpResponse.json({ id: PARCEL.id, reviewedAt: '2026-08-05T10:00:00.000Z' });
       }),
     );
 
@@ -904,7 +905,7 @@ describe('a team lead running a session', () => {
       }),
       http.post('/api/v1/parcels/:id/review', () => {
         mutations += 1;
-        return HttpResponse.json({});
+        return HttpResponse.json({ id: PARCEL.id, reviewedAt: '2026-08-05T10:00:00.000Z' });
       }),
     );
 

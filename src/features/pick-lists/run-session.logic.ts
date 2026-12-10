@@ -1,5 +1,5 @@
 import type { SessionStatus } from '../sessions/keys';
-import type { Parcel } from './queries';
+import type { Parcel, SessionPickList } from './queries';
 
 /**
  * Whether a session is finished with, and every run-session screen is therefore
@@ -190,4 +190,29 @@ export function byPickNumber<
       NAME_ORDER.compare(a.refereeFirstName ?? '', b.refereeFirstName ?? '')
     );
   });
+}
+
+/**
+ * The session's pick list with one parcel's fields replaced, or `undefined`
+ * when there is nothing cached to patch.
+ *
+ * Reviewing a parcel or recording its outcome changes that parcel and nothing
+ * else on the list, and the server's answer says exactly how. Writing it into
+ * the cache saves re-reading the whole session — every parcel and every line —
+ * after each tap. The cost is that a tap no longer also happens to pick up
+ * another volunteer's changes; those arrive when the screen is next opened
+ * (`screenDetails.md`, "Session processing").
+ */
+export function withParcelPatched(
+  list: SessionPickList | undefined,
+  parcelId: string,
+  patch: Partial<Pick<Parcel, 'reviewedAt' | 'attendance'>>,
+): SessionPickList | undefined {
+  if (list === undefined) return undefined;
+  return {
+    ...list,
+    parcels: list.parcels.map((parcel) =>
+      parcel.id === parcelId ? { ...parcel, ...patch } : parcel,
+    ),
+  };
 }

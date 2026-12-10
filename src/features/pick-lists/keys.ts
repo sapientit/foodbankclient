@@ -19,8 +19,25 @@ export const pickListKeys = {
     [...pickListKeys.all, 'stock-requirement', sessionId] as const,
   stockRequirementSummary: (upTo: string) =>
     [...pickListKeys.all, 'stock-requirement-summary', upTo] as const,
-  smsSummary: (sessionId: string) => [...pickListKeys.all, 'sms-summary', sessionId] as const,
-  smsThread: (referralId: string) => [...pickListKeys.all, 'sms-thread', referralId] as const,
-  smsInbox: () => [...pickListKeys.all, 'sms-inbox'] as const,
-  smsAttentionSummary: () => [...pickListKeys.all, 'sms-attention-summary'] as const,
+  /**
+   * Every text-message query, as one prefix. Reading, replying to or sending a
+   * text changes message counts and threads, never a parcel — so an SMS
+   * mutation invalidates this rather than `all`, which would re-read the whole
+   * session's pick list (every parcel and every line) for nothing.
+   */
+  sms: () => [...pickListKeys.all, 'sms'] as const,
+  smsSummary: (sessionId: string) => [...pickListKeys.sms(), 'summary', sessionId] as const,
+  smsThread: (referralId: string) => [...pickListKeys.sms(), 'thread', referralId] as const,
+  smsInbox: () => [...pickListKeys.sms(), 'inbox'] as const,
+  smsAttentionSummary: () => [...pickListKeys.sms(), 'attention-summary'] as const,
+  /**
+   * The referral-id set the Client List last reconciled a session for — ids
+   * only, in memory, gone with the `queryClient.clear()` every sign-out does.
+   * Kept in the cache rather than a component ref so that coming back to the
+   * Clients tab from another of the session's tabs does not `POST` and re-read
+   * the pick list again (`screenDetails.md`, "Session processing").
+   */
+  reconciledReferrals: () => [...pickListKeys.all, 'reconciled-referrals'] as const,
+  reconciledReferralsFor: (sessionId: string) =>
+    [...pickListKeys.reconciledReferrals(), sessionId] as const,
 };

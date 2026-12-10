@@ -59,6 +59,7 @@ import {
   useMarkPickListPrinted,
   usePrintPickList,
   useReconcilePickList,
+  useReconciledReferrals,
   useRecordAttendance,
   useReviewParcel,
   useSessionPickList,
@@ -764,6 +765,14 @@ export function RunSessionDetailScreen() {
    * reconcile call once it is in `referrals.data`, not just the one on mount.
    */
   const reconciledReferralsFor = useRef<string | null>(null);
+  /*
+   * The ref above starts empty every time this screen mounts — that is, every
+   * time a team lead comes back from Print or the Run sheet — so on its own it
+   * sent the `POST` and the follow-up `GET` again on each return. This is the
+   * same memory kept for the visit (`screenDetails.md`, "Session processing":
+   * moving between a session's tabs is not opening it again).
+   */
+  const reconciledReferrals = useReconciledReferrals();
   const [pickListSessionId, setPickListSessionId] = useState('');
   const reconcile = useReconcilePickList(setPickListSessionId);
   /*
@@ -816,6 +825,18 @@ export function RunSessionDetailScreen() {
     [sessionId, referrals.data],
   );
 
+  /*
+   * Already reconciled for exactly these households on an earlier visit this
+   * sign-in: read the list, skip the `POST`. Derived rather than set from the
+   * effect, and true across a background refetch of the referrals because the
+   * key is built from the data on screen; a household joining or leaving
+   * changes the key, and the effect below reconciles again.
+   */
+  const alreadyReconciled =
+    readOnly === false &&
+    sessionId !== '' &&
+    referrals.data !== undefined &&
+    reconciledReferrals(sessionId) === referralsKey;
   useEffect(() => {
     /*
      * **A finished session is read, never reconciled.** `POST` on a confirmed
@@ -840,6 +861,7 @@ export function RunSessionDetailScreen() {
       readOnly === false &&
       sessionId !== '' &&
       reconciledReferralsFor.current !== referralsKey &&
+      !alreadyReconciled &&
       referrals.data !== undefined &&
       !referrals.isFetching &&
       stockItems.data !== undefined &&
@@ -859,12 +881,14 @@ export function RunSessionDetailScreen() {
         sessionId,
         preferenceLines: [...preferenceLines],
         pickListInformation: [...pickListInformation],
+        referralSet: referralsKey,
       });
     }
   }, [
     parsedReleases,
     preferenceRuleErrors,
     readOnly,
+    alreadyReconciled,
     reconcile,
     referrals.data,
     referrals.isFetching,
@@ -874,7 +898,19 @@ export function RunSessionDetailScreen() {
     stockItems.data,
   ]);
 
-  const pickList = useSessionPickList(pickListSessionId);
+  const listSessionId = alreadyReconciled ? sessionId : pickListSessionId;
+  const pickList = useSessionPickList(listSessionId);
+  /*
+   * When this screen opened. Skipping the `POST` must not mean showing a list
+   * that is known to be out of date: a referral cancelled elsewhere marks the
+   * cached list stale, and painting it while the refetch runs would put a
+   * household that is no longer coming on screen with live buttons. So on
+   * arrival a stale list waits for an answer newer than this; a refetch later
+   * in the visit — after a save, say — keeps the list on screen as before.
+   */
+  const [openedAt] = useState(() => Date.now());
+  const awaitingFreshList =
+    alreadyReconciled && pickList.isStale && pickList.dataUpdatedAt < openedAt;
   const complete = useConfirmSession();
 
   // The four queries behind reconciliation are only needed to compose the
@@ -887,6 +923,8 @@ export function RunSessionDetailScreen() {
     (preparing && (referrals.isPending || stockItems.isPending || parsedReleases === undefined)) ||
     (preparing && reconcile.isPending && pickList.data === undefined) ||
     (preparing && reconcile.isSuccess && pickList.isPending) ||
+    // Coming back to an already-reconciled session whose cached list is gone or out of date.
+    (preparing && alreadyReconciled && (pickList.isPending || awaitingFreshList)) ||
     (readOnly === true && pickList.isPending)
   ) {
     return (
@@ -981,7 +1019,7 @@ export function RunSessionDetailScreen() {
   /*
    * **Never render one session's households under another session's heading.**
    *
-   * The pick list is fetched through `pickListSessionId`, which an effect sets,
+   * The pick list is fetched through `listSessionId`, which an effect sets,
    * while the heading comes straight from the route. Moving between two
    * sessions does not remount this screen, so on the render after the route
    * changes the two disagree for one paint — and if the previous session's pick
@@ -993,7 +1031,7 @@ export function RunSessionDetailScreen() {
    * The same rule `ParcelPanel`'s `key={parcel.id}` enforces one level down, on
    * the household rather than the session, and for the same reason.
    */
-  if (pickListSessionId !== sessionId) return null;
+  if (listSessionId !== sessionId) return null;
   if (pickList.data === undefined && !noPickList) return null;
   const currentParcels = (pickList.data?.parcels ?? []).filter(isCurrentParcel);
   // Every parcel the list has at all, cancelled included — a cancelled
@@ -1309,7 +1347,7 @@ function ClientRow({
                 aria-label={`${attendedLabel(parcel)} — ${describeParcel(parcel)}`}
                 disabled={attendance.isPending}
                 onClick={() => {
-                  attendance.mutate({ id: parcel.id, attendance: 'attended' });
+                  attendance.mutate({ id: parcel.id, attendance: 'attended', sessionId });
                 }}
                 type="button"
               >
@@ -1319,7 +1357,7 @@ function ClientRow({
                 aria-label={`${missedLabel(parcel)} — ${describeParcel(parcel)}`}
                 disabled={attendance.isPending}
                 onClick={() => {
-                  attendance.mutate({ id: parcel.id, attendance: 'no_show' });
+                  attendance.mutate({ id: parcel.id, attendance: 'no_show', sessionId });
                 }}
                 type="button"
               >
@@ -1509,6 +1547,7 @@ export function RunSessionClientScreen() {
         parcel={parcel}
         pendingAction={pendingAction}
         readOnly={isSessionReadOnly(session.data.status)}
+        sessionId={sessionId}
       />
     </div>
   );
@@ -1520,9 +1559,12 @@ function ParcelPanel({
   pendingAction,
   onPendingActionHandled,
   onDirtyChange,
+  sessionId,
 }: {
   parcel: Parcel;
   readOnly: boolean;
+  /** Names the cached pick list a review is written into. */
+  sessionId: string;
   pendingAction: (() => void) | null;
   onPendingActionHandled: () => void;
   onDirtyChange: (dirty: boolean) => void;
@@ -1659,7 +1701,7 @@ function ParcelPanel({
               disabled={saveLines.isPending || review.isPending || needsAttention}
               onClick={() => {
                 save(() => {
-                  review.mutate(parcel.id);
+                  review.mutate({ parcelId: parcel.id, sessionId });
                 });
               }}
               type="button"

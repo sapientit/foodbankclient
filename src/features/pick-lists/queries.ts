@@ -1,4 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { hashKey, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { api } from '../../api/client';
 import type { components, paths } from '../../api/schema';
 import { unwrap, unwrapVoid } from '../../api/unwrap';
@@ -8,6 +10,7 @@ import type { Referral } from '../referrals/queries';
 import { sessionKeys } from '../sessions/keys';
 import { pickListKeys } from './keys';
 import { distinctFormIds, parseReleases, resolvePickListBody } from './release-pick-list.logic';
+import { withParcelPatched } from './run-session.logic';
 
 export type PickList = components['schemas']['PickList'];
 export type Parcel = components['schemas']['Parcel'];
@@ -92,6 +95,44 @@ function fetchSessionPickList(sessionId: string): Promise<SessionPickList> {
       params: { path: { sessionId } },
     }),
   );
+}
+
+/**
+ * Invalidates everything under `pickListKeys.all` except the entries a
+ * mutation has just written from the server's own answer (`writeFromResponse`,
+ * which refetches them itself if it could not write). Those are already
+ * correct; invalidating them too would re-read the session's whole pick list
+ * — the most expensive read the API has — to learn what the response said.
+ */
+function invalidatePickListsExcept(queryClient: QueryClient, ...written: readonly QueryKey[]) {
+  const keep = new Set(written.map((key) => hashKey(key)));
+  return queryClient.invalidateQueries({
+    queryKey: pickListKeys.all,
+    predicate: (query) => !keep.has(query.queryHash),
+  });
+}
+
+/**
+ * Writes a mutation's answer into one cached payload — unless that payload is
+ * being fetched right now, when it is refetched instead.
+ *
+ * **The in-flight read predates the write and would land on top of it.**
+ * "Mark as checked" saves the household's lines first, which starts a re-read
+ * of the list; the review is posted while that read is still running, and a
+ * patch written now would be overwritten by the older answer a moment later,
+ * putting the button back. Invalidating cancels that read and starts one that
+ * follows the write.
+ */
+function writeFromResponse<T>(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  update: (cached: T | undefined) => T | undefined,
+) {
+  if (queryClient.isFetching({ queryKey, exact: true }) > 0) {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+    return;
+  }
+  queryClient.setQueryData<T>(queryKey, update);
 }
 
 export function useSessionPickList(sessionId: string) {
@@ -282,10 +323,8 @@ export function useSendSmsReminders() {
       unwrap(
         api.POST('/api/v1/sessions/{sessionId}/sms-reminders', { params: { path: { sessionId } } }),
       ),
-    onSuccess: (_, sessionId) => {
-      void queryClient.invalidateQueries({ queryKey: pickListKeys.smsSummary(sessionId) });
-      void queryClient.invalidateQueries({ queryKey: pickListKeys.all });
-    },
+    // Message counts and reminder times only; no parcel changes.
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: pickListKeys.sms() }),
   });
 }
 
@@ -298,7 +337,7 @@ export function useMarkSmsRead() {
           params: { path: { id: referralId } },
         }),
       ),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: pickListKeys.all }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: pickListKeys.sms() }),
   });
 }
 
@@ -312,10 +351,7 @@ export function useReplyBySms() {
           body: { body },
         }),
       ),
-    onSuccess: (_, { referralId }) => {
-      void queryClient.invalidateQueries({ queryKey: pickListKeys.smsThread(referralId) });
-      void queryClient.invalidateQueries({ queryKey: pickListKeys.all });
-    },
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: pickListKeys.sms() }),
   });
 }
 
@@ -385,8 +421,8 @@ export function useMarkSmsThreadRead() {
         }),
       ),
     // A closed session's reply counts on its own `sms-summary` as well as the
-    // inbox and the dashboard's attention summary, all under this root.
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: pickListKeys.all }),
+    // inbox and the dashboard's attention summary, all under `sms()`.
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: pickListKeys.sms() }),
   });
 }
 
@@ -444,9 +480,29 @@ export function useGenerateMissingPickLists() {
   });
 }
 
+/**
+ * Which referral-id set the Client List last reconciled `sessionId` for, or
+ * `null`. Written by `useReconcilePickList` on success only, so a failed
+ * `POST` is tried again on the next visit.
+ *
+ * `gcTime: Infinity` because nothing observes this entry — without it the
+ * memory would be collected five minutes after the Clients tab was left, and
+ * coming back from a long print would reconcile again for nothing.
+ */
+export function useReconciledReferrals() {
+  const queryClient = useQueryClient();
+  queryClient.setQueryDefaults(pickListKeys.reconciledReferrals(), { gcTime: Infinity });
+  return useCallback(
+    (sessionId: string): string | null =>
+      queryClient.getQueryData<string>(pickListKeys.reconciledReferralsFor(sessionId)) ?? null,
+    [queryClient],
+  );
+}
+
 /** POST is deliberately the entry action: it creates any late, uncovered parcels. */
 export function useReconcilePickList(onPickListReady?: (sessionId: string) => void) {
   const queryClient = useQueryClient();
+  queryClient.setQueryDefaults(pickListKeys.reconciledReferrals(), { gcTime: Infinity });
   return useMutation({
     mutationFn: ({
       sessionId,
@@ -456,6 +512,8 @@ export function useReconcilePickList(onPickListReady?: (sessionId: string) => vo
       sessionId: string;
       preferenceLines: PreferenceLines;
       pickListInformation: PickListInformationEntries;
+      /** The referral-id set this call was composed from, remembered on success. */
+      referralSet: string;
     }): Promise<Reconciliation> =>
       unwrap(
         api.POST('/api/v1/sessions/{sessionId}/pick-list', {
@@ -466,11 +524,10 @@ export function useReconcilePickList(onPickListReady?: (sessionId: string) => vo
           },
         }),
       ),
-    onSuccess: async (result) => {
+    onSuccess: async (result, { referralSet }) => {
       // This is part of opening a runnable session, not a best-effort cache
       // refresh. Do the read here so a successful POST is always followed by
       // the GET that supplies the client workspace.
-      onPickListReady?.(result.sessionId);
       const pickListQueryKey = pickListKeys.session(result.sessionId);
       /*
        * **Cancel before reading, and read outside the cache before writing
@@ -492,36 +549,73 @@ export function useReconcilePickList(onPickListReady?: (sessionId: string) => vo
       await queryClient.cancelQueries({ queryKey: pickListQueryKey });
       const pickList = await fetchSessionPickList(result.sessionId);
       queryClient.setQueryData(pickListQueryKey, pickList);
+      /*
+       * **Only now is the list shown and the visit remembered.** Either one
+       * before the read above would put the cached list on screen with live
+       * buttons while that read was still running outside the cache, where
+       * `writeFromResponse` cannot see it — so a tap patched in meanwhile would
+       * be overwritten by this older answer, and the tick would vanish.
+       *
+       * A referral the server is still waiting on preferences for is not done
+       * with, so the next visit asks again rather than taking it as settled.
+       */
+      if ((result.referralsAwaitingPreferences ?? 0) === 0)
+        queryClient.setQueryData(
+          pickListKeys.reconciledReferralsFor(result.sessionId),
+          referralSet,
+        );
+      onPickListReady?.(result.sessionId);
       void queryClient.invalidateQueries({ queryKey: sessionKeys.detail(result.sessionId) });
       void queryClient.invalidateQueries({ queryKey: sessionKeys.lists() });
     },
   });
 }
 
+/**
+ * **The session's pick list is patched, not re-read** — see
+ * `withParcelPatched`. Everything else under the root is still invalidated:
+ * an outcome moves stock, so the stock check must ask again.
+ */
 export function useRecordAttendance() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, attendance }: { id: string; attendance: 'attended' | 'no_show' }) =>
+    mutationFn: ({
+      id,
+      attendance,
+    }: {
+      id: string;
+      attendance: 'attended' | 'no_show';
+      sessionId: string;
+    }) =>
       unwrap(
         api.POST('/api/v1/parcels/{id}/attendance', {
           params: { path: { id } },
           body: { attendance },
         }),
       ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: pickListKeys.all });
+    onSuccess: (_, { id, attendance, sessionId }) => {
+      const listKey = pickListKeys.session(sessionId);
+      writeFromResponse<SessionPickList>(queryClient, listKey, (list) =>
+        withParcelPatched(list, id, { attendance }),
+      );
+      void invalidatePickListsExcept(queryClient, listKey);
       void queryClient.invalidateQueries({ queryKey: sessionKeys.all });
     },
   });
 }
 
+/** Patches the session's pick list from the answer, as `useRecordAttendance` does. */
 export function useReviewParcel() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (parcelId: string) =>
+    mutationFn: ({ parcelId }: { parcelId: string; sessionId: string }) =>
       unwrap(api.POST('/api/v1/parcels/{id}/review', { params: { path: { id: parcelId } } })),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: pickListKeys.all });
+    onSuccess: ({ id, reviewedAt }, { sessionId }) => {
+      const listKey = pickListKeys.session(sessionId);
+      writeFromResponse<SessionPickList>(queryClient, listKey, (list) =>
+        withParcelPatched(list, id, { reviewedAt }),
+      );
+      void invalidatePickListsExcept(queryClient, listKey);
     },
   });
 }
@@ -593,13 +687,27 @@ export function usePrintPickList(pickListId: string) {
   });
 }
 
+/**
+ * The answer is the updated `PickList`, which is the only thing recording a
+ * print changes — so it is written into the two cached payloads that carry it
+ * rather than re-reading both, every parcel and every line, straight after the
+ * sheets were fetched to print them.
+ */
 export function useMarkPickListPrinted() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (pickListId: string): Promise<PickList> =>
       unwrap(api.POST('/api/v1/pick-lists/{id}/print', { params: { path: { id: pickListId } } })),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: pickListKeys.all });
+    onSuccess: (pickList) => {
+      const listKey = pickListKeys.session(pickList.sessionId);
+      const printKey = pickListKeys.print(pickList.id);
+      writeFromResponse<SessionPickList>(queryClient, listKey, (list) =>
+        list === undefined ? undefined : { ...list, pickList },
+      );
+      writeFromResponse<PrintPickList>(queryClient, printKey, (sheets) =>
+        sheets === undefined ? undefined : { ...sheets, pickList },
+      );
+      void invalidatePickListsExcept(queryClient, listKey, printKey);
     },
   });
 }

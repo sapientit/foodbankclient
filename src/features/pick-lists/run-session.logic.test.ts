@@ -7,8 +7,9 @@ import {
   parcelStatus,
   referralsAwaitingParcels,
   voucherInstructionLabel,
+  withParcelPatched,
 } from './run-session.logic';
-import type { Parcel } from './queries';
+import type { Parcel, SessionPickList } from './queries';
 
 const BASE_PARCEL: Parcel = {
   id: 'parcel-1',
@@ -202,5 +203,62 @@ describe('referralsAwaitingParcels', () => {
     ];
 
     expect(referralsAwaitingParcels(referrals, [])).toEqual(referrals);
+  });
+});
+
+describe('withParcelPatched', () => {
+  const LIST: SessionPickList = {
+    pickList: {
+      id: 'pick-list-1',
+      sessionId: 'session-1',
+      status: 'draft',
+      generatedAt: '2026-08-05T09:00:00.000Z',
+      firstPrintedAt: null,
+    },
+    parcels: [
+      BASE_PARCEL,
+      { ...BASE_PARCEL, id: 'parcel-2', referralId: 'referral-2', pickNumber: 2 },
+    ],
+  };
+
+  it('has nothing to patch when the list is not in the cache, and does not invent one', () => {
+    expect(withParcelPatched(undefined, 'parcel-1', { attendance: 'attended' })).toBeUndefined();
+  });
+
+  it('changes only the named parcel, leaving its other fields and every other parcel as they were', () => {
+    const patched = withParcelPatched(LIST, 'parcel-2', { attendance: 'no_show' });
+
+    expect(patched?.parcels[1]).toEqual({
+      ...LIST.parcels[1],
+      attendance: 'no_show',
+    });
+    expect(patched?.parcels[0]).toBe(LIST.parcels[0]);
+    expect(patched?.pickList).toBe(LIST.pickList);
+    expect(patched?.parcels.map((parcel) => parcel.id)).toEqual(['parcel-1', 'parcel-2']);
+  });
+
+  it('records a review as the server timestamp without touching the outcome', () => {
+    const patched = withParcelPatched(LIST, 'parcel-1', { reviewedAt: '2026-08-05T10:00:00.000Z' });
+
+    expect(patched?.parcels[0]).toMatchObject({
+      reviewedAt: '2026-08-05T10:00:00.000Z',
+      attendance: 'pending',
+    });
+  });
+
+  it('never mutates the cached list it was given', () => {
+    const before = structuredClone(LIST);
+
+    const patched = withParcelPatched(LIST, 'parcel-1', { attendance: 'attended' });
+
+    expect(LIST).toEqual(before);
+    expect(patched).not.toBe(LIST);
+    expect(patched?.parcels).not.toBe(LIST.parcels);
+  });
+
+  it('leaves the parcels unchanged when the id is not on the list', () => {
+    const patched = withParcelPatched(LIST, 'parcel-unknown', { attendance: 'attended' });
+
+    expect(patched?.parcels).toEqual(LIST.parcels);
   });
 });
